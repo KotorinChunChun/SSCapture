@@ -1,6 +1,7 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [switch]$Interactive,
+    [switch]$NoRestore,
     [string]$OutputPath,
     [ValidateSet('All', 'Notification', 'Command', 'Pinned', 'Preset', 'Recipe', 'Snap', 'Menu', 'Output', 'Recording', 'Startup')]
     [string]$Suite = 'All',
@@ -25,7 +26,9 @@ if ($NativeSmoke) {
     })
     Write-Host '専用画面で実デスクトップの操作を検証します。実行中はPCの操作を控えてください。'
 }
-Invoke-Dotnet restore (Join-Path $projectRoot 'tests\SSCapture.Tests\SSCapture.Tests.csproj') --configfile (Join-Path $projectRoot 'NuGet.Config') --nologo
+if (-not $NoRestore) {
+    Invoke-Dotnet restore (Join-Path $projectRoot 'tests\SSCapture.Tests\SSCapture.Tests.csproj') --configfile (Join-Path $projectRoot 'NuGet.Config') --nologo
+}
 if ($OutputPath) {
     $testOutput = [IO.Path]::GetFullPath($OutputPath, $projectRoot)
     Invoke-Dotnet build (Join-Path $projectRoot 'tests\SSCapture.Tests\SSCapture.Tests.csproj') -c Release --no-restore "-p:OutputPath=$testOutput" --nologo
