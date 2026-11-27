@@ -7,7 +7,7 @@ using SSCapture.Services;
 
 namespace SSCapture.Tests;
 
-// docs/usage.mdに載せる「修飾キーの操作」の動画を、実機の入力と画面録画で作る。
+// docs/operation-videos.mdに載せる操作風景動画を、実機の入力と画面録画で作る。
 // 実際のマウス・キーボードを使うため、利用者の指示があり、PCを操作していないときだけ実行する。
 // 背景はこの処理が全画面に出す架空のデスクトップで、利用者の窓や作業中の画面は映さない。
 // SSCaptureは録画専用に用意したフォルダの実行ファイルを使い、その隣の設定だけを書き換える。常駐中のSSCaptureと設定には触れない。
@@ -35,6 +35,33 @@ internal static partial class Program
     private static readonly Size DemoFixedSize = new(560, 480);
     // 撮影結果を複数の対象から1枚に合成する場面。結果の題名を「合成された1枚の画像」にする。
     private static readonly HashSet<string> CompositeScenes = ["win-windows-drag", "ctrl-controls-drag", "scroll"];
+    // 撮影結果を拡大するときの上限（整数倍）。引き伸ばしすぎると粗くなり、撮れた大きさも伝わらない。
+    private const int MaxResultUpscale = 2;
+
+    // 撮影結果を動画の最後に見せる方法（ffmpegのフィルターの先頭部分と表示秒数）。
+    private sealed record DemoResultView(string Filter, double Seconds);
+
+    // 撮影結果を置ける大きさ。録画範囲から、上の題名の帯と左右・下の余白を除く。
+    private static Size ResultViewport(Size record) => new(record.Width - 40, record.Height - 100);
+
+    // 大きい結果は表示枠に収まるよう縮め、小さい結果は2倍までの整数倍で拡大する（画素を補間しない）。
+    // 縦長の結果（スクロール撮影）は縮めると読めないため、幅が収まれば等倍のまま上から下へ流す。
+    private static DemoResultView ResultView(Size image, Size view)
+    {
+        if (image.Height > view.Height * 2 && image.Width <= view.Width)
+        {
+            const double panSeconds = 4.5;
+            return new($"crop=w=iw:h={view.Height}:x=0:y='(ih-{view.Height})*min(1,max(0,(t-0.6)/{Invariant(panSeconds - 1.2)}))',", panSeconds);
+        }
+        double fit = Math.Min((double)view.Width / image.Width, (double)view.Height / image.Height);
+        if (fit < 1) return new($"scale=w={view.Width}:h={view.Height}:force_original_aspect_ratio=decrease:flags=lanczos,", 3);
+        int factor = Math.Min(MaxResultUpscale, (int)Math.Floor(fit));
+        return new(factor == 1 ? "" : $"scale=w=iw*{factor}:h=ih*{factor}:flags=neighbor,", 3);
+    }
+
+    // ffmpegに渡す数値。小数点をカルチャに左右されない「.」にする。
+    private static string Invariant(double value, string format = "0.###") =>
+        value.ToString(format, System.Globalization.CultureInfo.InvariantCulture);
 
     private sealed record DemoScene(string Id, string Title, string Detail, Func<DemoDriver, DemoStage, Task> Run, DemoLayout Layout = DemoLayout.Normal);
 
@@ -64,15 +91,14 @@ internal static partial class Program
         }
         string? ffmpeg = FindOnPath("ffmpeg.exe");
         if (ffmpeg is null) { Console.Error.WriteLine("ffmpeg.exeがPATHにありません。"); return 2; }
-        string appPath = Path.GetFullPath(app);
-        if (Process.GetProcessesByName("SSCapture").Any(process => SameExecutable(process, appPath)))
+        if (Process.GetProcessesByName("SSCapture").Any(process => SameExecutable(process, app)))
         {
             Console.Error.WriteLine("指定したSSCapture.exeが起動中です。常駐中のものではなく、録画専用に用意したフォルダを指定してください。");
             return 2;
         }
         Directory.CreateDirectory(work);
         Directory.CreateDirectory(gifOutput);
-        try { PrepareDemoSettings(Path.GetDirectoryName(appPath)!, Path.Combine(work, "captures")); }
+        try { PrepareDemoSettings(Path.GetDirectoryName(app)!, Path.Combine(work, "captures")); }
         catch (InvalidOperationException ex) { Console.Error.WriteLine(ex.Message); return 2; }
         File.Copy(@"C:\Windows\Fonts\YuGothB.ttc", Path.Combine(work, "font.ttc"), overwrite: true);
 
@@ -81,7 +107,7 @@ internal static partial class Program
         int exitCode = 1;
         stage.Backdrop.Shown += async (_, _) =>
         {
-            using var driver = new DemoDriver(appPath, ffmpeg, work);
+            using var driver = new DemoDriver(app, ffmpeg, work);
             try
             {
                 await Task.Delay(800);
@@ -122,8 +148,14 @@ internal static partial class Program
         Directory.CreateDirectory(data);
         Directory.CreateDirectory(captures);
         File.WriteAllText(marker, "--operation-demo-recording が作った録画用の設定です。\n");
+        new SettingsStore(settingsPath).Save(DemoSettings(captures));
+    }
+
+    // 録画用の設定。既定の設定から、動画で動きが分かりやすくなる項目と、録画に必要な項目だけを変える。
+    private static AppSettings DemoSettings(string captures)
+    {
         AppSettings settings = new AppSettings().ApplyDefaults();
-        settings = (settings with
+        return (settings with
         {
             // 録画中の撮影でクリップボードを上書きしないよう、作業フォルダへのファイル保存にする。
             CapturePresets = settings.CapturePresets
@@ -151,7 +183,6 @@ internal static partial class Program
                     new AppSettings() with { DefaultMode = CaptureMode.FixedRegion, FixedWidth = DemoFixedSize.Width, FixedHeight = DemoFixedSize.Height })
                     with { Id = DemoFixedPreset, UseFixedCoordinates = false, Mode = CaptureMode.FixedRegion, IsDefault = false }]
         }).ApplyDefaults();
-        new SettingsStore(settingsPath).Save(settings);
     }
 
     // 掲載ページ（docs/operation-videos.md）と同じ順に並べる。
@@ -214,11 +245,7 @@ internal static partial class Program
             Rectangle entry = s.Entry.Bounds, report = s.Report.Bounds;
             await d.StartAsync(new Point(640, 670));
             await d.WaitAsync(400);
-            // 背景の上でWinを押すと背景全体が対象になるため、先に資料の窓の上へ移る。
-            await d.MoveAsync(s.Center(report), 900);
-            await d.WaitAsync(300);
-            d.Press(DemoKey.Win);
-            await d.WaitAsync(1300);
+            await d.PressOverAsync(s.Center(report), DemoKey.Win, 900, 1300);
             // 申請フォームの見えている左側を指すと、隠れていた右側も含めて手前に表示される。
             await d.MoveAsync(new Point(entry.Left + 220, entry.Top + 260), 1000);
             await d.WaitAsync(1600);
@@ -230,11 +257,7 @@ internal static partial class Program
             Rectangle entry = s.Entry.Bounds;
             await d.StartAsync(new Point(900, 660));
             await d.WaitAsync(400);
-            // 背景の上でWinを押すと背景全体が対象になるため、先に申請フォームの上へ移る。
-            await d.MoveAsync(new Point(entry.Left + 110, entry.Bottom - 110), 800);
-            await d.WaitAsync(300);
-            d.Press(DemoKey.Win);
-            await d.WaitAsync(1300);
+            await d.PressOverAsync(new Point(entry.Left + 110, entry.Bottom - 110), DemoKey.Win, 800, 1300);
             await d.MoveAsync(s.Center(s.Dialog.Bounds), 800);
             await d.WaitAsync(1200);
             await d.MoveAsync(new Point(entry.Left + 130, entry.Bottom - 90), 800);
@@ -247,12 +270,8 @@ internal static partial class Program
             Rectangle entry = s.Entry.Bounds;
             await d.StartAsync(new Point(900, 660));
             await d.WaitAsync(400);
-            // 背景の上でWinを押すと背景全体が対象になるため、先に申請フォームの上へ移る。
             // 資料の窓は申請フォームの右端に重ねてあり、ドラッグは背景を通らない。
-            await d.MoveAsync(new Point(entry.Left + 110, entry.Bottom - 110), 800);
-            await d.WaitAsync(300);
-            d.Press(DemoKey.Win);
-            await d.WaitAsync(1000);
+            await d.PressOverAsync(new Point(entry.Left + 110, entry.Bottom - 110), DemoKey.Win, 800, 1000);
             d.LeftDown();
             await d.MoveAsync(s.Center(s.Dialog.Bounds), 800);
             await d.MoveAsync(s.Center(s.Report) + new Size(-100, 40), 900);
@@ -276,11 +295,7 @@ internal static partial class Program
         {
             await d.StartAsync(s.Center(s.NameBox) + new Size(-120, -60));
             await d.WaitAsync(400);
-            // コントロールのない位置でCtrlを押すと「対象のコントロールが見つかりません」と出るため、先に入力欄の上へ移る。
-            await d.MoveAsync(s.Center(s.NameBox), 500);
-            await d.WaitAsync(300);
-            d.Press(DemoKey.Ctrl);
-            await d.WaitAsync(1000);
+            await d.PressOverAsync(s.Center(s.NameBox), DemoKey.Ctrl, 500, 1000);
             await d.MoveAsync(s.Center(s.Notify), 600);
             await d.WaitAsync(800);
             await d.MoveAsync(s.Center(s.Send), 600);
@@ -292,11 +307,7 @@ internal static partial class Program
         {
             await d.StartAsync(s.Center(s.NameBox) + new Size(-120, -60));
             await d.WaitAsync(400);
-            // コントロールのない位置でCtrlを押すと「対象のコントロールが見つかりません」と出るため、先に入力欄の上へ移る。
-            await d.MoveAsync(s.Center(s.NameBox), 500);
-            await d.WaitAsync(300);
-            d.Press(DemoKey.Ctrl);
-            await d.WaitAsync(900);
+            await d.PressOverAsync(s.Center(s.NameBox), DemoKey.Ctrl, 500, 900);
             d.LeftDown();
             await d.MoveAsync(s.Center(s.Department), 600);
             await d.MoveAsync(s.Center(s.Notify), 700);
@@ -309,11 +320,7 @@ internal static partial class Program
         {
             await d.StartAsync(s.Center(s.Send) + new Size(-140, -70));
             await d.WaitAsync(400);
-            // コントロールのない位置でCtrlを押すと「対象のコントロールが見つかりません」と出るため、先に送信ボタンの上へ移る。
-            await d.MoveAsync(s.Center(s.Send), 600);
-            await d.WaitAsync(300);
-            d.Press(DemoKey.Ctrl);
-            await d.WaitAsync(1000);
+            await d.PressOverAsync(s.Center(s.Send), DemoKey.Ctrl, 600, 1000);
             await d.WheelAsync(24, 70);
             await d.WaitAsync(1200);
             await d.ClickAsync();
@@ -903,6 +910,9 @@ internal static partial class Program
                 if (deadline.ElapsedMilliseconds > 20000) throw new InvalidOperationException("撮影が終わりません。");
                 await Task.Delay(50);
                 if (physicalInput is not null) throw new DemoAbortException(physicalInput);
+                // 撮影画面が閉じたら、保存の完了を待たずに押したままのキーを離す。
+                // プロセスの終了まで待つと、元の画面に戻った後もキーの字幕が残る。
+                if (keys.Count > 0 && !SharedPresentationVisible(capture.Id)) ReleaseHeldKeys();
             }
             if (capture is { ExitCode: not 0 })
             {
@@ -913,11 +923,16 @@ internal static partial class Program
             capture?.Dispose();
             capture = null;
             sceneEnd = clock.Elapsed.TotalSeconds;
-            // 修飾キーだけを押して離すと、スタートメニュー・メニューバー・入力言語の切り替えが動くことがある。
-            // 割り当てのない仮想キーを1回挟んでから離す。
+            ReleaseHeldKeys();
+            await Task.Delay(700);
+        }
+
+        // 修飾キーだけを押して離すと、スタートメニュー・メニューバー・入力言語の切り替えが動くことがある。
+        // 割り当てのない仮想キーを1回挟んでから離す。
+        private void ReleaseHeldKeys()
+        {
             if (keys.Count > 0) Neutral();
             ReleaseKeys();
-            await Task.Delay(700);
         }
 
         internal async Task MoveAsync(Point target, int milliseconds)
@@ -956,6 +971,16 @@ internal static partial class Program
                 Thread.Sleep(30);
             }
             Mark();
+        }
+
+        // 対象の上へ移ってから修飾キーを押し、押したまま待つ。
+        // 対象のない位置で押すと、Winでは背景全体が対象になり、Ctrlでは「対象のコントロールが見つかりません」と出るため。
+        internal async Task PressOverAsync(Point target, DemoKey key, int moveMilliseconds, int holdMilliseconds)
+        {
+            await MoveAsync(target, moveMilliseconds);
+            await WaitAsync(300);
+            Press(key);
+            await WaitAsync(holdMilliseconds);
         }
 
         // 撮影中に修飾キーを1つ離す。撮影画面が前面にあるため、単独で離してもメニューバー等は動かない。
@@ -1121,8 +1146,7 @@ internal static partial class Program
         private void ReleaseInput()
         {
             LeftUp();
-            if (keys.Count > 0) Neutral();
-            ReleaseKeys();
+            ReleaseHeldKeys();
         }
 
         private void CancelCapture()
@@ -1252,15 +1276,14 @@ internal static partial class Program
             {
                 File.WriteAllText(Path.Combine(directory, $"key{i}.txt"), segments[i].Label, utf8);
                 double a = Math.Max(0, segments[i].Start - from), b = segments[i].End - from;
-                // 右下には撮影画面の操作ガイドが出るため、左下に置く。
-                filter.Append(Text($"key{i}.txt", 32, "0xc2410c@0.94", "x=24:y=h-64",
-                    $"between(t,{a.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture)},{b.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture)})"));
+                // キーの字幕は左下に置く。ポインタ横の案内と拡大鏡は、この帯より上（DemoPresentationArea）に収めさせる。
+                filter.Append(Text($"key{i}.txt", 32, "0xc2410c@0.94", "x=24:y=h-64", $"between(t,{Invariant(a, "0.000")},{Invariant(b, "0.000")})"));
             }
             if (hiddenPanel is { } panel)
             {
                 // 録画に映らない操作窓の位置に枠と説明を重ねる。
                 File.WriteAllText(Path.Combine(directory, "panel.txt"), "操作窓（録画には映りません）", utf8);
-                string shown = $"gte(t,{(hiddenPanelAt - from).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture)})";
+                string shown = $"gte(t,{Invariant(hiddenPanelAt - from, "0.000")})";
                 filter.Append($"drawbox=x={panel.X - RecordArea.X}:y={panel.Y - RecordArea.Y}:w={panel.Width}:h={panel.Height}:color=0xf59e0b:t=4:enable='{shown}',");
                 filter.Append(Text("panel.txt", 20, "0x1f2937@0.88", $"x={panel.X - RecordArea.X}:y={panel.Y - RecordArea.Y - 44}", shown));
             }
@@ -1269,30 +1292,24 @@ internal static partial class Program
             string result = new DirectoryInfo(Path.Combine(work, "captures")).EnumerateFiles("*.png")
                 .Where(file => file.LastWriteTimeUtc >= sceneWallStart).OrderByDescending(file => file.LastWriteTimeUtc).FirstOrDefault()?.FullName
                 ?? throw new InvalidOperationException("撮影結果の画像が見つかりません。");
-            int viewWidth = RecordArea.Width - 40, viewHeight = RecordArea.Height - 100;
             Size resultSize;
             using (var image = Image.FromFile(result)) resultSize = image.Size;
             string resultName = CompositeScenes.Contains(scene.Id) ? "合成された1枚の画像" : "撮影した画像";
             File.WriteAllText(Path.Combine(directory, "result.txt"), $"{resultName}（{resultSize.Width}×{resultSize.Height}px）", utf8);
             string resultTitle = Text("result.txt", 28, "0x1f2937@0.88", "x=24:y=18").TrimEnd(',');
-            // 縦長の結果（スクロール撮影）は縮めると読めないため、幅が収まれば等倍のまま上から下へ流して見せる。
-            bool pan = resultSize.Height > viewHeight * 2 && resultSize.Width <= viewWidth;
-            double resultSeconds = pan ? 4.5 : 3;
-            string fit = pan
-                ? $"crop=w=iw:h={viewHeight}:x=0:y='(ih-{viewHeight})*min(1,max(0,(t-0.6)/{(resultSeconds - 1.2).ToString(System.Globalization.CultureInfo.InvariantCulture)}))',"
-                : $"scale=w={viewWidth}:h={viewHeight}:force_original_aspect_ratio=decrease,";
+            DemoResultView view = ResultView(resultSize, ResultViewport(RecordArea.Size));
             // 合成結果の透明な部分が黒くならないよう、背景色の上に重ねる。
-            string seconds = resultSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            string seconds = Invariant(view.Seconds);
             string captioned = filter + "[m];" +
-                $"[1:v]{fit}format=rgba[img];color=c=0x34404f:s={RecordArea.Width}x{RecordArea.Height}:r=30:d={seconds}[bg];" +
+                $"[1:v]{view.Filter}format=rgba[img];color=c=0x34404f:s={RecordArea.Width}x{RecordArea.Height}:r=30:d={seconds}[bg];" +
                 $"[bg][img]overlay=x=(W-w)/2:y=(H-h)/2+30:eof_action=repeat,setsar=1,fps=30,format=yuv420p,{resultTitle}[r];" +
                 "[m]setsar=1,fps=30,format=yuv420p[mm];[mm][r]concat=n=2:v=1:a=0[c]";
             string mp4Script = Path.Combine(directory, "mp4.filter");
             File.WriteAllText(mp4Script, captioned, utf8);
             string gifScript = Path.Combine(directory, "gif.filter");
             File.WriteAllText(gifScript, captioned + ";[c]fps=12,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle[g]", utf8);
-            string seek = from.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture);
-            string length = (to - from).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture);
+            string seek = Invariant(from, "0.000");
+            string length = Invariant(to - from, "0.000");
             string[] inputs = ["-ss", seek, "-t", length, "-i", Raw(scene),
                 "-loop", "1", "-framerate", "30", "-t", seconds, "-i", result];
             await RunFfmpegAsync(["-hide_banner", "-y", .. inputs, "-/filter_complex", mp4Script, "-map", "[c]",

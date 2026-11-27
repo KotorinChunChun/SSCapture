@@ -185,6 +185,7 @@ internal static partial class Program
         StartupTests();
         HotkeyBridgeTests();
         PresentationAreaTests();
+        OperationDemoTests();
         SettingsTransferTests();
         RecordingTests();
         RecordingSessionTests();
