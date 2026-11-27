@@ -744,7 +744,68 @@ internal static partial class Program
                 Equal(178, form.ClientSize.Height);
             }
         });
+
+        Run("全独自画面はBrandedFormを継承してアイコンとGDI領域を解放しEXEにアイコン資源を持つ", () =>
+        {
+            Type[] brandedTypes =
+            [
+                typeof(SettingsForm),
+                typeof(HistoryForm),
+                typeof(OcrNameForm),
+                typeof(RegionManagerForm),
+                typeof(RecordingControlForm),
+                typeof(SettingsTransferForm),
+                typeof(CaptureTimerForm),
+                typeof(PinnedImageForm),
+                typeof(RecordingSetupForm),
+                typeof(ScrollCaptureForm)
+            ];
+            foreach (Type type in brandedTypes)
+                Check(typeof(BrandedForm).IsAssignableFrom(type), $"{type.Name} が BrandedForm を継承していない");
+
+            using (var importForm = new SettingsTransferForm(_ => new AppSettings(), _ => ""))
+                Check(importForm.Icon is not null, "SettingsTransferForm(インポート) に Icon がない");
+            using (var exportForm = new SettingsTransferForm(_ => { }))
+                Check(exportForm.Icon is not null, "SettingsTransferForm(エクスポート) に Icon がない");
+            using (var controlForm = new RecordingControlForm(new Rectangle(0, 0, 320, 240), new AppSettings(), excludeFromCapture: false))
+                Check(controlForm.Icon is not null, "RecordingControlForm に Icon がない");
+
+            Region? capturedRegion;
+            using (var preview = new RegionPreviewForm(new Rectangle(0, 0, 200, 120)))
+            {
+                capturedRegion = preview.Region;
+                Check(capturedRegion is not null, "RegionPreviewForm に Region が設定されていない");
+            }
+            using var probeBitmap = new Bitmap(1, 1);
+            using var probeGraphics = Graphics.FromImage(probeBitmap);
+            bool regionDisposed = false;
+            try { nint hrgn = capturedRegion!.GetHrgn(probeGraphics); if (hrgn != 0) capturedRegion.ReleaseHrgn(hrgn); }
+            catch (ArgumentException) { regionDisposed = true; }
+            Check(regionDisposed, "RegionPreviewForm.Dispose で Region が解放されていない");
+
+            string exePath = Path.ChangeExtension(typeof(AppIcon).Assembly.Location, ".exe");
+            Check(File.Exists(exePath), $"検証対象の実行ファイルが見つからない: {exePath}");
+            nint module = LoadIconTestModule(exePath, 0, 0x00000022 /* LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE */);
+            Check(module != 0, "SSCapture.exe をデータ資源として読み込めない");
+            try
+            {
+                bool foundGroupIcon = false;
+                _ = EnumIconTestResourceNames(module, 14 /* RT_GROUP_ICON */, (_, _, _, _) => { foundGroupIcon = true; return false; }, 0);
+                Check(foundGroupIcon, "SSCapture.exe に Win32 アイコン資源 (RT_GROUP_ICON) が埋め込まれていない");
+            }
+            finally { _ = FreeIconTestModule(module); }
+        });
     }
+
+    private delegate bool IconEnumResNameProc(nint module, nint type, nint name, nint param);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", EntryPoint = "LoadLibraryExW", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+    private static extern nint LoadIconTestModule(string path, nint file, uint flags);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", EntryPoint = "EnumResourceNamesW", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool EnumIconTestResourceNames(nint module, nint type, IconEnumResNameProc callback, nint param);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", EntryPoint = "FreeLibrary", SetLastError = true)]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool FreeIconTestModule(nint module);
     private static void RecordingClick(Control control) => control.GetType().GetMethod("OnClick",
         System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(control, [EventArgs.Empty]);
     private static T RecordingField<T>(RecordingControlForm form, string name) => (T)typeof(RecordingControlForm)

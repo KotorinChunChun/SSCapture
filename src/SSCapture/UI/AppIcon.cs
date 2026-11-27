@@ -7,6 +7,8 @@ internal static class AppIcon
 {
     public static Icon Create()
     {
+        using Stream? resource = typeof(AppIcon).Assembly.GetManifestResourceStream("SSCapture.ico");
+        if (resource is not null) return new Icon(resource);
         using var bitmap = new Bitmap(32, 32);
         using var graphics = Graphics.FromImage(bitmap);
         graphics.SmoothingMode = SmoothingMode.AntiAlias;

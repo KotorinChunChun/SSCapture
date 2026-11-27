@@ -2,7 +2,7 @@ using SSCapture.Services;
 
 namespace SSCapture.UI;
 
-internal sealed class SettingsTransferForm : Form
+internal sealed class SettingsTransferForm : BrandedForm
 {
     private readonly TextBox path = new() { Name = "TransferPath", Dock = DockStyle.Fill, AccessibleName = "ファイルのパス" };
     private readonly TextBox preview = new()
@@ -55,9 +55,8 @@ internal sealed class SettingsTransferForm : Form
     private readonly FlowLayoutPanel actions = new() { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, WrapContents = false };
 
     private SettingsTransferForm(string title, string pathLabel, string commandText, int height)
+        : base(title)
     {
-        Text = WindowTitle.Create(title);
-        Font = new Font("Yu Gothic UI", 12F);
         AutoScaleMode = AutoScaleMode.Dpi;
         StartPosition = FormStartPosition.CenterParent;
         ClientSize = new Size(780, height);

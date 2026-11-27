@@ -5,7 +5,7 @@ using SSCapture.Services;
 
 namespace SSCapture.UI;
 
-internal sealed partial class SettingsForm : Form
+internal sealed partial class SettingsForm : BrandedForm
 {
     private AppSettings committed;
     private readonly TextBox directory, imageEditor, videoEditor, imageArguments, videoArguments, fileNamePattern, ocrSeparator, oneOcrDirectory;
@@ -54,6 +54,7 @@ internal sealed partial class SettingsForm : Form
         Func<IReadOnlyList<DisplayLayout>>? regionDisplays = null, IStartupRegistration? startupRegistration = null,
         AppSettings? lastOutputSettings = null, Action<string>? exportSettings = null,
         Func<AppSettings, string?>? importSettings = null, Func<string?>? restartAsAdministrator = null)
+        : base("設定")
     {
         settings = settings.UpdateDefaultProjections();
         settings = settings with
@@ -64,18 +65,15 @@ internal sealed partial class SettingsForm : Form
         save = onSave;
         this.restartAsAdministrator = restartAsAdministrator;
         this.now = now ?? (() => DateTimeOffset.Now);
-        Text = WindowTitle.Create("設定");
         Name = "SettingsForm";
         MinimizeBox = false;
         MaximizeBox = true;
         AutoScaleMode = AutoScaleMode.Dpi;
-        Font = new Font("Yu Gothic UI", 12F);
         BackColor = Color.FromArgb(247, 249, 251);
         ForeColor = Color.FromArgb(28, 37, 47);
         ClientSize = new Size(1280, 860);
         MinimumSize = SizeFromClientSize(new Size(1200, 800));
         StartPosition = FormStartPosition.CenterScreen;
-        Icon = AppIcon.Create();
         var layout = new TableLayoutPanel { Name = "SettingsLayout", Dock = DockStyle.Fill, Padding = new Padding(12), ColumnCount = 1, RowCount = 3 };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         foreach (float height in new[] { 0f, 96f, 38f }) layout.RowStyles.Add(new RowStyle(height == 0 ? SizeType.Percent : SizeType.Absolute, height == 0 ? 100 : height));

@@ -4,7 +4,7 @@ using SSCapture.Services;
 
 namespace SSCapture.UI;
 
-internal sealed class RecordingControlForm : Form
+internal sealed class RecordingControlForm : BrandedForm
 {
     private readonly Label state;
     private readonly Button start, stop, pause, cancel;
@@ -23,13 +23,12 @@ internal sealed class RecordingControlForm : Form
     public event Action<bool>? MicrophoneChangeRequested;
 
     public RecordingControlForm(Rectangle region, AppSettings settings, bool excludeFromCapture = true)
+        : base("録画")
     {
         this.excludeFromCapture = excludeFromCapture;
         recordingSize = region.Size;
         Name = "RecordingControl";
-        Text = WindowTitle.Create("録画");
         AutoScaleMode = AutoScaleMode.Dpi;
-        Font = new Font("Yu Gothic UI", 12F);
         BackColor = Color.FromArgb(247, 249, 251);
         ClientSize = new Size(480, 178);
         FormBorderStyle = FormBorderStyle.FixedToolWindow;

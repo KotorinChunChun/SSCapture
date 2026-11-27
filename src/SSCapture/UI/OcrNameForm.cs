@@ -3,7 +3,7 @@ using System.Globalization;
 
 namespace SSCapture.UI;
 
-internal sealed class OcrNameForm : Form
+internal sealed class OcrNameForm : BrandedForm
 {
     private readonly Bitmap image;
     private readonly AppSettings settings;
@@ -28,15 +28,16 @@ internal sealed class OcrNameForm : Form
 
     internal OcrNameForm(Bitmap source, AppSettings settings, CaptureIntent intent, DateTimeOffset capturedAt,
         Func<Bitmap, string, CancellationToken, Task<OcrResult>>? recognize = null, string regionName = "撮影")
+        : base("OCRファイル名")
     {
         image = (Bitmap)source.Clone(); this.settings = settings; this.intent = intent; this.capturedAt = capturedAt;
         this.recognize = recognize ?? OneOcr.RecognizeAsync;
         this.regionName = regionName;
-        Text = WindowTitle.Create("OCRファイル名"); Name = "OcrNameForm";
+        Name = "OcrNameForm";
         MinimizeBox = false; MaximizeBox = false;
-        AutoScaleMode = AutoScaleMode.Dpi; Font = new Font("Yu Gothic UI", 12F);
+        AutoScaleMode = AutoScaleMode.Dpi;
         ClientSize = new Size(980, 712); MinimumSize = new Size(860, 702);
-        StartPosition = FormStartPosition.CenterScreen; Icon = AppIcon.Create();
+        StartPosition = FormStartPosition.CenterScreen;
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(12), ColumnCount = 1, RowCount = 9 };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         foreach (float height in new[] { 0f, 126f, 40f, 40f, 40f, 32f, 44f, 44f, 38f })

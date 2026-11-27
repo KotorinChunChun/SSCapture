@@ -3,7 +3,7 @@ using SSCapture.Services;
 
 namespace SSCapture.UI;
 
-internal sealed class RegionManagerForm : Form
+internal sealed class RegionManagerForm : BrandedForm
 {
     private readonly List<SavedRegion> regions;
     private SavedRegion? lastRegion;
@@ -48,6 +48,7 @@ internal sealed class RegionManagerForm : Form
         Func<IReadOnlyList<DisplayLayout>>? displays = null,
         Func<Size?, CaptureAnchor, Task<Rectangle?>>? selectAnchoredRegion = null, bool embedded = false, AppSettings? profileSettings = null,
         Action<string>? openPresetShortcuts = null)
+        : base("入力プリセット")
     {
         this.profileSettings = profileSettings;
         this.regions = regions.Select(Clone).ToList();
@@ -56,17 +57,14 @@ internal sealed class RegionManagerForm : Form
         this.selectAnchoredRegion = selectAnchoredRegion;
         this.saveRegions = saveRegions;
         this.displays = displays ?? RegionCoordinates.ReadDisplays;
-        Text = WindowTitle.Create("入力プリセット");
         Name = "RegionManagerForm";
         MinimizeBox = MaximizeBox = false;
         AutoScaleMode = AutoScaleMode.Dpi;
-        Font = new Font("Yu Gothic UI", 12F);
         BackColor = Color.FromArgb(247, 249, 251);
         ForeColor = Color.FromArgb(28, 37, 47);
         ClientSize = new Size(1040, 604);
         MinimumSize = new Size(1020, 630);
         StartPosition = FormStartPosition.CenterScreen;
-        Icon = AppIcon.Create();
 
         var root = new TableLayoutPanel { Name = "RegionManagerLayout", Dock = DockStyle.Fill,
             Padding = new Padding(12), ColumnCount = 1, RowCount = 3 };

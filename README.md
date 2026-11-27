@@ -87,7 +87,7 @@ Windows 11用の汎用スクリーンショットツールです。Windows標準
 | 撮影時のポインタ位置やウィンドウ名をXMP・JSONに記録 | 〇 | × |
 | コマンドラインから静止画を撮影 | 〇 | × |
 
-[Microsoft公式のSnipping Toolの使い方](https://support.microsoft.com/ja-jp/windows/apps/use-snipping-tool-to-capture-screenshots)・[SSCaptureの使い方](docs/usage.md)・[SSCaptureの検証状況](dev/validation.md)
+[Microsoft公式のSnipping Toolの使い方](https://support.microsoft.com/ja-jp/windows/apps/use-snipping-tool-to-capture-screenshots)・[SSCaptureの使い方](docs/usage.md)
 
 ## 本ツールが適している用途
 

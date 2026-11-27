@@ -138,7 +138,7 @@ pwsh -File scripts/package.ps1
 
 `package.ps1`は通常テスト後、毎回新しい`dev/history/vX.Y.Z/logs/package-<識別子>/app`へWindows x64用ランタイム同梱版を発行します。テストも同じ作業先の`tests`へ分離し、起動中の検証画面を上書きしません。利用中の`artifacts/app`や`data`は配布元に使いません。FFmpeg/FFprobe、OneOCR、PDB、個人設定を含めず、`release/vX.Y.Z/`へ次の3ファイルを生成します。
 
-- `SSCapture-0.1.9-setup.exe`
+- `SSCapture-X.Y.Z-setup.exe`
 - `SSCapture-packages.json`
 - `SSCapture-SHA256SUMS.txt`
 

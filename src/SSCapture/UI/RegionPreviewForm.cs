@@ -84,7 +84,17 @@ internal sealed class RegionPreviewForm : Form
     }
 
     protected override void Dispose(bool disposing)
-    { if (disposing) { previewActive = false; ReleaseEscape(); } base.Dispose(disposing); }
+    {
+        if (disposing)
+        {
+            previewActive = false;
+            ReleaseEscape();
+            Region? oldRegion = Region;
+            Region = null;
+            oldRegion?.Dispose();
+        }
+        base.Dispose(disposing);
+    }
 
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

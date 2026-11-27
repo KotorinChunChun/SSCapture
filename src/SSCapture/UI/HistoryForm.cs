@@ -3,7 +3,7 @@ using SSCapture.Services;
 
 namespace SSCapture.UI;
 
-internal sealed class HistoryForm : Form
+internal sealed class HistoryForm : BrandedForm
 {
     private readonly CaptureHistory history;
     private readonly ListBox list;
@@ -24,20 +24,18 @@ internal sealed class HistoryForm : Form
         Func<IReadOnlyList<ExternalApplication>> applications, Func<Guid, string, Task<string>> editWithApplication,
         Func<Guid, Control, CancellationToken, Task<string>>? drag = null,
         Func<Guid, bool, CancellationToken, Task<string>>? copyOcr = null)
+        : base("撮影履歴")
     {
         this.history = history;
         this.drag = drag;
         Name = "HistoryForm";
-        Text = WindowTitle.Create("撮影履歴");
         MinimizeBox = MaximizeBox = false;
         AutoScaleMode = AutoScaleMode.Dpi;
-        Font = new Font("Yu Gothic UI", 12F);
         BackColor = Color.FromArgb(247, 249, 251);
         ForeColor = Color.FromArgb(28, 37, 47);
         ClientSize = new Size(1000, 626);
         MinimumSize = new Size(920, 570);
         StartPosition = FormStartPosition.CenterScreen;
-        Icon = AppIcon.Create();
         var root = new TableLayoutPanel { Name = "HistoryLayout", Dock = DockStyle.Fill, Padding = new Padding(12),
             ColumnCount = 1, RowCount = 3 };
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
