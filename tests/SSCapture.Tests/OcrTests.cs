@@ -223,6 +223,24 @@ internal static partial class Program
             Check(outcome.Image is not null, "動画OCRの画像がない");
             Equal(bounds.Size, outcome.Image!.Size);
         });
+        Run("OneOCR準備は現行キャッシュを保持し旧ハッシュのキャッシュだけを整理", () => WithServiceDirectory(directory =>
+        {
+            string engine = Path.Combine(directory, "engine");
+            string cacheRoot = Path.Combine(directory, "cache");
+            string stale = Path.Combine(cacheRoot, new string('A', 24));
+            string unrelated = Path.Combine(cacheRoot, "notes");
+            Directory.CreateDirectory(engine);
+            Directory.CreateDirectory(stale);
+            Directory.CreateDirectory(unrelated);
+            File.WriteAllText(Path.Combine(stale, "oneocr.dll"), "old");
+            File.WriteAllText(Path.Combine(unrelated, "keep.txt"), "keep");
+            foreach (string name in new[] { "oneocr.dll", "oneocr.onemodel", "onnxruntime.dll" })
+                File.WriteAllText(Path.Combine(engine, name), "v1-" + name);
+            string active = OneOcr.PrepareEngine(engine, cacheRoot);
+            Check(Directory.Exists(active), "現行キャッシュがない");
+            Check(!Directory.Exists(stale), "古いハッシュのキャッシュが残っている");
+            Check(Directory.Exists(unrelated), "ハッシュ形式でないフォルダを削除した");
+        }));
         Run("OCRフォルダ不正は結果エラーとして返す", () =>
         {
             using var image = new Bitmap(2, 2);

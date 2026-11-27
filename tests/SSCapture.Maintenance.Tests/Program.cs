@@ -195,6 +195,7 @@ await Run("更新後照合と旧所有物の整理", async () =>
     f.Update.Commit(f.Root);
     Check(f.Store.Load(f.Root)?.Phase == "completed");
     Check(!File.Exists(Path.Combine(f.Root, "old-runtime.txt")));
+    Check(!Directory.EnumerateDirectories(f.Store.DirectoryPath).Any());
     f.CheckData();
 });
 await Run("配置後失敗で削除補助も旧版へ復元", async () =>

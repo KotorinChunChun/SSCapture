@@ -55,7 +55,11 @@ internal sealed partial class TrayApplicationContext : ApplicationContext
             onStorageError: message => Post(() => StoreStatus(message, true)));
         ConfigureHistory(restore: warning is null || settings.PersistHistory);
         historyExpiration.Tick += (_, _) => { if (history.Prune()) historyForm?.RefreshEntries(); };
-        try { NotificationImage.CleanupPreviousSession(workRoot); }
+        try
+        {
+            NotificationImage.CleanupPreviousSession(workRoot);
+            RecordingWorkspace.CleanupCompletedSessions(workRoot);
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { lastStatus = new StatusMessage("以前の通知用画像を整理できません: " + ex.Message, true, DateTimeOffset.Now); }
         feedback = new CaptureFeedback(message => Post(() => StoreStatus(message, true)), savedFileMoved: SavedFileMoved);
         pinnedImages = new PinnedImageManager((message, error) => Post(() => StoreStatus(message, error)));

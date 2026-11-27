@@ -163,8 +163,12 @@ internal sealed class RecordingService : IAsyncDisposable
             Volatile.Write(ref paused, 0);
             if (current.Parts.Count == 0) throw new InvalidDataException("録画区間がありません。");
             // A single segment is already validated by RecordingSegment and needs no second conversion.
-            return current.Parts.Count == 1 ? current.Parts[0] : await concatenate(current.Parts.ToArray(),
+            string output = current.Parts.Count == 1 ? current.Parts[0] : await concatenate(current.Parts.ToArray(),
                 Path.Combine(current.Directory, "output.mp4"), cancellationToken).ConfigureAwait(false);
+            if (current.Parts.Count > 1)
+                RecordingWorkspace.CleanupIntermediateParts(current.Directory, current.Parts, output);
+            RecordingWorkspace.MarkCompleted(current.Directory);
+            return output;
         }
         catch (Exception error) when (current is not null)
         {

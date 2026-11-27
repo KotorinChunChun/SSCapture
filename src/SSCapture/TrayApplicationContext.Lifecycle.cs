@@ -70,6 +70,7 @@ internal sealed partial class TrayApplicationContext
             pinnedImages.Dispose();
             CaptureContextClient.Shared.Dispose();
             feedback.Dispose();
+            RecordingWorkspace.CleanupCompletedSessions(workRoot);
         }
 
         base.Dispose(disposing);

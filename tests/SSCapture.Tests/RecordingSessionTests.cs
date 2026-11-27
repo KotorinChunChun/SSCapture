@@ -176,6 +176,51 @@ internal static partial class Program
             await ExpectSessionFailureAsync<ObjectDisposedException>(() => fixture.Service.StartAsync(SessionSelection(), new AppSettings()));
         })));
 
+        Run("録画セッション: 完了時は中間区間を整理し完了印を付け、失敗時は回収用に保持", () => WithOutputDirectory(directory => RunOutputTask(async () =>
+        {
+            var completed = new RecordingService(directory, sessionDirectory =>
+                new FakeRecordingSegment(Path.Combine(sessionDirectory, $"part-{Guid.NewGuid():N}.mp4")),
+                (parts, output, _) => { File.WriteAllText(output, "joined"); return Task.FromResult(output); });
+            await using (completed)
+            {
+                await completed.StartAsync(SessionSelection(), new AppSettings());
+                await completed.PauseAsync();
+                await completed.ResumeAsync();
+                string finalVideo = await completed.StopAsync();
+                Check(File.Exists(finalVideo), "完成動画がない");
+                Equal(0, Directory.GetFiles(Path.GetDirectoryName(finalVideo)!, "part-*.mp4").Length);
+                Check(File.Exists(Path.Combine(Path.GetDirectoryName(finalVideo)!, ".completed")), "完了印がない");
+            }
+            string failedDirectory = Path.Combine(directory, "failed");
+            await using var failed = new RecordingSessionFixture(failedDirectory) { ConcatFailure = new IOException("concat error") };
+            await failed.Service.StartAsync(SessionSelection(), new AppSettings());
+            await failed.Service.PauseAsync();
+            await failed.Service.ResumeAsync();
+            await ExpectSessionFailureAsync<IOException>(() => failed.Service.StopAsync());
+            Check(!File.Exists(Path.Combine(failed.SessionDirectory!, ".completed")), "失敗セッションに完了印が付いた");
+            Check(failed.Parts.All(part => File.Exists(part.Path)), "失敗セッションの区間が消えた");
+
+            string workRoot = Path.Combine(directory, "workspace");
+            string doneDir = Path.Combine(workRoot, "recording-" + Guid.NewGuid().ToString("N"));
+            string failDir = Path.Combine(workRoot, "recording-" + Guid.NewGuid().ToString("N"));
+            string otherDir = Path.Combine(workRoot, "notification-images");
+            Directory.CreateDirectory(doneDir); Directory.CreateDirectory(failDir); Directory.CreateDirectory(otherDir);
+            string doneFile = Path.Combine(doneDir, "output.mp4");
+            File.WriteAllText(doneFile, "ok"); File.WriteAllText(Path.Combine(failDir, "raw.mkv"), "keep"); File.WriteAllText(Path.Combine(otherDir, "img.png"), "keep");
+            RecordingWorkspace.MarkCompleted(doneDir);
+            Check(RecordingWorkspace.CanReclaimImmediately(OutputDestination.File, new AppSettings()), "保存成功の即時回収判定が不正");
+            Check(!RecordingWorkspace.CanReclaimImmediately(OutputDestination.Clipboard | OutputDestination.File, new AppSettings()), "動画クリップボード参照中に即時回収した");
+            Check(!RecordingWorkspace.CanReclaimImmediately(OutputDestination.ExternalApp, new AppSettings()), "未保存通知ありで即時回収した");
+            Check(RecordingWorkspace.CanReclaimImmediately(OutputDestination.ExternalApp, new AppSettings { NotificationDurationSeconds = 0 }), "通知OFFの外部アプリ単独を即時回収できない");
+            RecordingWorkspace.PreserveForRecovery(workRoot, doneFile);
+            RecordingWorkspace.CleanupCompletedSessions(workRoot);
+            Check(Directory.Exists(doneDir), "送信失敗で保全したフォルダを回収した");
+            RecordingWorkspace.MarkCompleted(doneDir);
+            RecordingWorkspace.CleanupCompletedSessions(workRoot);
+            Check(!Directory.Exists(doneDir), "完了フォルダを終了・起動時整理で回収していない");
+            Check(Directory.Exists(failDir) && Directory.Exists(otherDir), "未完了または別用途のフォルダを削除した");
+        })));
+
         Run("録画連結: 映像copy・無音補完・AAC再符号化を指定", () =>
         {
             var timing = new VideoTiming(0, 2, 320, 240, 60);

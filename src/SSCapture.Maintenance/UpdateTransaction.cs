@@ -42,6 +42,22 @@ internal sealed class OperationStore
     }
     public void Save(OperationJournal value) => SafeFiles.Write(JournalPath, value);
     public string Backup(OperationJournal value, string relative) => SafeFiles.Resolve(DirectoryPath, value.Id + "/files/" + relative);
+    public void CleanupBackups()
+    {
+        if (!Directory.Exists(DirectoryPath) || (File.GetAttributes(DirectoryPath) & FileAttributes.ReparsePoint) != 0) return;
+        foreach (var directory in Directory.GetDirectories(DirectoryPath))
+        {
+            if (!Guid.TryParseExact(Path.GetFileName(directory), "N", out _) ||
+                (File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0) continue;
+            try
+            {
+                if (Directory.EnumerateFileSystemEntries(directory, "*", SearchOption.AllDirectories)
+                    .Any(entry => (File.GetAttributes(entry) & FileAttributes.ReparsePoint) != 0)) continue;
+                Directory.Delete(directory, true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+    }
 }
 
 internal static class InstallerFiles
@@ -135,6 +151,7 @@ internal sealed class UpdateTransaction(TargetValidator validator, Func<string, 
             File.Delete(file);
         }
         store.Save(journal with { Phase = "completed" });
+        store.CleanupBackups();
     }
     public void Recover(string root)
     {
@@ -193,6 +210,7 @@ internal sealed class UpdateTransaction(TargetValidator validator, Func<string, 
         else if (validator.CurrentRegistration() is not null)
             throw new IOException("新規導入の正式登録が残っています。setupの復旧結果を確認してください。");
         store.Save(journal with { Phase = "recovered" });
+        store.CleanupBackups();
     }
     OperationJournal Required(string root)
     {

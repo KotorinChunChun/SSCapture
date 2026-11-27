@@ -63,7 +63,7 @@ internal static class OneOcr
         return Path.GetFullPath(folder);
     }
 
-    private static string PrepareEngine(string source)
+    internal static string PrepareEngine(string source, string? cacheRoot = null)
     {
         // Packaged WindowsApps DLLs may be readable but not loadable by unpackaged
         // programs. Cache only this machine's installed components, never ship them.
@@ -73,7 +73,8 @@ internal static class OneOcr
             return $"{file.Length}:{file.LastWriteTimeUtc.Ticks}";
         }));
         string fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity)))[..24];
-        string cache = Path.Combine(AppContext.BaseDirectory, "data", "oneocr", fingerprint);
+        string root = cacheRoot is null ? Path.Combine(AppContext.BaseDirectory, "data", "oneocr") : Path.GetFullPath(cacheRoot);
+        string cache = Path.Combine(root, fingerprint);
         Directory.CreateDirectory(cache);
         foreach (string name in RequiredFiles)
         {
@@ -82,6 +83,15 @@ internal static class OneOcr
             string temporary = Path.Combine(cache, "." + Guid.NewGuid().ToString("N") + ".tmp");
             try { File.Copy(original, temporary, false); File.Move(temporary, target, true); }
             finally { if (File.Exists(temporary)) File.Delete(temporary); }
+        }
+        foreach (string directory in Directory.GetDirectories(root))
+        {
+            string folderName = Path.GetFileName(directory);
+            if (string.Equals(folderName, fingerprint, StringComparison.OrdinalIgnoreCase) ||
+                !System.Text.RegularExpressions.Regex.IsMatch(folderName, "^[0-9a-fA-F]{24}$") ||
+                (File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0) continue;
+            try { Directory.Delete(directory, true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
         return cache;
     }

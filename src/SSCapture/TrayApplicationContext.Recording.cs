@@ -189,10 +189,13 @@ internal sealed partial class TrayApplicationContext
             string path = await recorder.StopAsync();
             try
             {
-                Report(await AwaitDeliveryAsync(output.RecordingAsync(path, pendingRecording!.Destination, recordingSettings!, recordingFileName, recordingNamePlan, captureBounds: pendingRecording.Bounds)), false);
+                var destination = pendingRecording!.Destination;
+                var captureSettings = recordingSettings!;
+                Report(await AwaitDeliveryAsync(DeliverRecordingAsync(path, destination, captureSettings, recordingFileName, recordingNamePlan, pendingRecording.Bounds)), false);
             }
             catch (Exception ex)
             {
+                RecordingWorkspace.PreserveForRecovery(workRoot, path);
                 Report($"動画の送信に失敗しました: {ex.Message}\n動画: {path}", true);
             }
         }
@@ -238,6 +241,23 @@ internal sealed partial class TrayApplicationContext
         StoreStatus("録画準備をキャンセルしました。");
         RefreshMenu();
         FlushFeedback();
+    }
+
+    private async Task<string> DeliverRecordingAsync(string path, OutputDestination destination, AppSettings settings,
+        string? fileName, FileNamePlan? namePlan, Rectangle bounds)
+    {
+        try
+        {
+            string result = await output.RecordingAsync(path, destination, settings, fileName, namePlan, captureBounds: bounds);
+            if (RecordingWorkspace.CanReclaimImmediately(destination, settings))
+                RecordingWorkspace.ReclaimCompletedSession(workRoot, path);
+            return result;
+        }
+        catch
+        {
+            RecordingWorkspace.PreserveForRecovery(workRoot, path);
+            throw;
+        }
     }
 
     private async Task<string> AwaitDeliveryAsync(Task<string> delivery, Task? interactionFinished = null)
