@@ -20,6 +20,8 @@ internal sealed partial class ToolManager
             var state = await Status(tool, cancellation);
             if (state.State == "実行中")
             {
+                if (showWindow && state.IsAdministrator)
+                    return state with { State = "確認できない" };
                 if (showWindow)
                     await Show(tool, state, cancellation);
                 return state;
@@ -27,6 +29,9 @@ internal sealed partial class ToolManager
 
             if (state.State != "停止中")
                 return state;
+            if (tool.Capabilities?.Contains("silent-start") != true &&
+                (tool.Capabilities?.Contains("start") != true || launchReason != "host_manual"))
+                return new("確認できない", Detail: "このアプリは手動の画面起動だけに対応しています。");
             var path = Executable(tool);
             if (!File.Exists(path))
                 return new("確認できない", Detail: "実行ファイルがありません。先に導入してください。");
@@ -36,13 +41,13 @@ internal sealed partial class ToolManager
                 UseShellExecute = false
             };
             // 起動直後の画面表示は管理窓口の準備完了後に手動要求で行う。
-            start.ArgumentList.Add("--startup");
+            if (tool.Capabilities?.Contains("silent-start") == true) start.ArgumentList.Add("--startup");
             start.ArgumentList.Add("--launch-origin");
             start.ArgumentList.Add(launchReason);
             // 隔離連携試験用の起動設定。通常運用では指定せず、カタログから任意引数を受け入れない。
             configureStart?.Invoke(tool, start);
             using var launched = tool.Msix is { } msix
-                ? MsixInstallation.Activate(msix, launchReason)
+                ? MsixInstallation.Activate(msix, launchReason, tool.Capabilities?.Contains("silent-start") == true)
                 : Process.Start(start) ?? throw new IOException("起動できませんでした。");
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
             deadline.CancelAfter(TimeSpan.FromSeconds(30));
@@ -54,6 +59,8 @@ internal sealed partial class ToolManager
                     state = await Status(tool, deadline.Token);
                     if (state.State == "実行中")
                     {
+                        if (showWindow && state.IsAdministrator)
+                            return state with { State = "確認できない" };
                         if (showWindow)
                             await Show(tool, state, deadline.Token);
                         return state;
@@ -90,7 +97,7 @@ internal sealed partial class ToolManager
         try
         {
             var state = await Status(tool, cancellation);
-            if (state.State is not ("実行中" or "停止処理中"))
+            if (state.IsAdministrator || state.State is not ("実行中" or "停止処理中"))
                 return state;
             var reply = await Send(tool, "stop", state.Pid, cancellation);
             if (reply.Result != "accepted")

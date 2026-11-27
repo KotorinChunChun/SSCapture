@@ -235,6 +235,62 @@ internal static partial class Program
             Equal(DialogResult.Cancel, dialog.DialogResult);
             Check(reads == 2, "取消前に再読込した");
         });
+
+        Run("管理窓口の要求読取は上限超過を全体読込前に拒否し設定取込と異常PIDを安全に扱う", () =>
+        {
+            using var normal = new BoundedCountingReader("status-" + new string('a', ManagementEndpoint.MaximumRequestLength + 512) + "\n", totalLength: 64 * 1024);
+            ExpectSettingsFailure<InvalidDataException>(() =>
+                ManagementEndpoint.ReadRequestAsync(normal, CancellationToken.None, allowSettingsImport: true).GetAwaiter().GetResult());
+            Check(normal.CharsRead < ManagementEndpoint.MaximumRequestLength + 1024, "上限超過後もストリーム全体を読み続けた");
+
+            string importPayload = "{\"command\":\"settings-import\",\"expectedPid\":1,\"settings\":{\"SaveDirectory\":\""
+                + new string('b', ManagementEndpoint.MaximumRequestLength + 1024) + "\"}}";
+            using (var disabled = new StringReader(importPayload + "\n"))
+                ExpectSettingsFailure<InvalidDataException>(() =>
+                    ManagementEndpoint.ReadRequestAsync(disabled, CancellationToken.None, allowSettingsImport: false).GetAwaiter().GetResult());
+
+            using (var allowed = new StringReader(importPayload + "\n"))
+            {
+                string read = ManagementEndpoint.ReadRequestAsync(allowed, CancellationToken.None, allowSettingsImport: true).GetAwaiter().GetResult();
+                Equal(importPayload, read);
+                var parsed = ManagementEndpoint.ParseRequest(read, allowSettingsImport: true);
+                Equal("settings-import", parsed.Command);
+                Equal(1, parsed.ExpectedPid);
+                Equal(System.Text.Json.JsonValueKind.Object, parsed.Settings.ValueKind);
+            }
+
+            using var hugeImport = new BoundedCountingReader(
+                "{\"command\":\"settings-import\",\"settings\":\"" + new string('c', ManagementEndpoint.MaximumImportRequestLength + 512),
+                totalLength: ManagementEndpoint.MaximumImportRequestLength + 64 * 1024);
+            ExpectSettingsFailure<InvalidDataException>(() =>
+                ManagementEndpoint.ReadRequestAsync(hugeImport, CancellationToken.None, allowSettingsImport: true).GetAwaiter().GetResult());
+            Check(hugeImport.CharsRead < ManagementEndpoint.MaximumImportRequestLength + 1024, "設定取込の上限超過後も読み続けた");
+
+            var overflowPid = ManagementEndpoint.ParseRequest("{\"command\":\"stop\",\"requestId\":\"req-1\",\"expectedPid\":999999999999}");
+            Equal("stop", overflowPid.Command);
+            Equal("req-1", overflowPid.RequestId);
+            Equal(0, overflowPid.ExpectedPid);
+        });
+    }
+
+    private sealed class BoundedCountingReader(string head, int totalLength) : TextReader
+    {
+        public int CharsRead { get; private set; }
+        public override ValueTask<int> ReadAsync(Memory<char> buffer, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            int remaining = totalLength - CharsRead;
+            if (remaining <= 0) return ValueTask.FromResult(0);
+            int count = Math.Min(buffer.Length, Math.Min(remaining, 256));
+            var span = buffer.Span;
+            for (int i = 0; i < count; i++)
+            {
+                int pos = CharsRead + i;
+                span[i] = pos < head.Length ? head[pos] : 'x';
+            }
+            CharsRead += count;
+            return ValueTask.FromResult(count);
+        }
     }
 
     private static void WithSettingsDirectory(Action<string> test)

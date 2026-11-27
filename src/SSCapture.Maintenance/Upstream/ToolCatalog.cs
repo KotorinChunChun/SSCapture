@@ -68,7 +68,11 @@ internal static class ToolCatalog
                     throw new IOException("登録IDとツール定義が一致しません。");
                 tool = tool with
                 {
-                    ToolRoot = Path.GetRelativePath(root, Path.GetDirectoryName(path)!)
+                    ToolRoot = Path.GetRelativePath(root, Path.GetDirectoryName(path)!),
+                    // 独立リポジトリの開発用定義をローカル一覧に読み込む。公開状態はオンライン一覧で確認する。
+                    DistributionStatus = tool is { Id: "operation-recorder", DistributionStatus: "development" }
+                        ? "unpublished"
+                        : tool.DistributionStatus
                 };
             }
             else
@@ -95,7 +99,7 @@ internal static class ToolCatalog
             PathSafety.Resolve(logicalRoot, tool.InstalledExecutable);
         if (!string.IsNullOrEmpty(tool.Icon))
             PathSafety.Resolve(logicalRoot, tool.Icon);
-        if (strict && (tool.SupportedEnvironment != "windows11-x64" || tool.InvestigationStatus != "confirmed" || tool.Capabilities == null || tool.Capabilities.Distinct().Count() != tool.Capabilities.Length || tool.Capabilities.Any(c => c is not ("status" or "show" or "stop" or "silent-start" or "shortcuts")) || tool.DistributionStatus is not ("unpublished" or "published") || !Regex.IsMatch(tool.Version, "^[0-9]+(?:\\.[0-9]+){2,3}$")))
+        if (strict && (tool.SupportedEnvironment != "windows11-x64" || tool.InvestigationStatus != "confirmed" || tool.Capabilities == null || tool.Capabilities.Distinct().Count() != tool.Capabilities.Length || tool.Capabilities.Any(c => c is not ("status" or "show" or "stop" or "start" or "silent-start" or "shortcuts")) || tool.DistributionStatus is not ("unpublished" or "published") || !Regex.IsMatch(tool.Version, "^[0-9]+(?:\\.[0-9]+){2,3}$")))
             throw new IOException("環境・調査状態・能力・版の定義が不正です。");
         if (!string.IsNullOrEmpty(tool.AppId) && !Regex.IsMatch(tool.AppId, "^KotorinToys\\.[A-Za-z0-9]+$"))
             throw new IOException("製品識別が不正です。");

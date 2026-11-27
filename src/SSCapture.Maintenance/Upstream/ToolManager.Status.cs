@@ -41,6 +41,7 @@ internal sealed partial class ToolManager
 
         bool inaccessible = false;
         var matches = new List<int>();
+        var administrators = new List<ToolState>();
         foreach (var process in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(path)))
         {
             using (process)
@@ -49,8 +50,15 @@ internal sealed partial class ToolManager
                 {
                     if (process.SessionId != Process.GetCurrentProcess().SessionId)
                         continue;
-                    if (string.Equals(process.MainModule?.FileName, path, StringComparison.OrdinalIgnoreCase))
-                        matches.Add(process.Id);
+                    var (running, elevated) = tool.Msix == null
+                        ? WindowsToolProcess.Read(process.Id)
+                        : (process.MainModule?.FileName, false);
+                    bool expected = string.Equals(running, path, StringComparison.OrdinalIgnoreCase);
+                    if (expected) matches.Add(process.Id);
+                    if (elevated && !WindowsToolProcess.CurrentElevation.Value)
+                        administrators.Add(new(expected ? "実行中" : "確認できない", process.Id,
+                            expected ? AdministratorRunningNotice : "別の配置のアプリが管理者として実行中です。アプリ側で終了してください。",
+                            RunningExecutable: running, ExpectedExecutable: path, IsAdministrator: true));
                 }
                 catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
                 {
@@ -59,19 +67,41 @@ internal sealed partial class ToolManager
             }
         }
 
+        if (administrators.Count > 0)
+        {
+            var administrator = administrators[0];
+            return administrators.Count == 1 && !inaccessible && (matches.Count == 0 ||
+                matches.Count == 1 && matches[0] == administrator.Pid)
+                ? administrator
+                : new("確認できない", Detail: "管理者として動作している同名アプリを一意に確認できません。アプリ側で終了してください。");
+        }
+
+        if (TranscriptionDistribution.Supports(tool))
+        {
+            if (matches.Count == 1 && !inaccessible) return new("実行中", matches[0], RunningExecutable: path);
+            return matches.Count == 0 && !inaccessible ? new("停止中") :
+                new("確認できない", Detail: "TranscriptionServerの実行プロセスを一意に確認できません。");
+        }
+
         try
         {
             var reply = await Send(tool, "status", cancellation: cancellation);
             using var process = Process.GetProcessById(reply.Pid);
-            if (process.SessionId != Process.GetCurrentProcess().SessionId || !string.Equals(process.MainModule?.FileName, path, StringComparison.OrdinalIgnoreCase))
-                return new("確認できない", Detail: "別の配置またはセッションのインスタンスを検出しました。");
+            if (process.SessionId != Process.GetCurrentProcess().SessionId)
+                return new("確認できない", reply.Pid, "別セッションのインスタンスを検出しました。");
+            var running = process.MainModule?.FileName;
+            if (!string.Equals(running, path, StringComparison.OrdinalIgnoreCase))
+                return new("確認できない", reply.Pid, "別の配置のインスタンスを検出しました。\n確認対象：" + path + "\n実行中：" + running,
+                    reply.LaunchOrigin, reply.Version, reply.ProtocolVersion, RunningExecutable: running, ExpectedExecutable: path,
+                    ProcessStartedAtUtc: process.StartTime.ToUniversalTime());
             if (tool.Msix is { } msix && !MsixInstallation.MatchesProcess(process, msix))
                 return new("確認できない", Detail: "実プロセスのMSIX Package Familyが一致しません。");
             if (reply.ProtocolVersion < 2)
                 return new("確認できない", reply.Pid, "旧管理窓口です。準備状態・操作結果を確認するにはツールを更新してください。");
             if (pendingStops.TryGetValue(tool.Id, out var stoppingPid) && stoppingPid == reply.Pid)
                 return new("停止処理中", reply.Pid, "正常終了を確認しています。", reply.LaunchOrigin, reply.Version, reply.ProtocolVersion);
-            return new(reply.Ready ? "実行中" : "起動処理中", reply.Pid, reply.Detail, reply.LaunchOrigin, reply.Version, reply.ProtocolVersion);
+            return new(reply.Ready ? "実行中" : "起動処理中", reply.Pid, reply.Detail, reply.LaunchOrigin, reply.Version, reply.ProtocolVersion,
+                RunningExecutable: running, ExpectedExecutable: path, ProcessStartedAtUtc: process.StartTime.ToUniversalTime());
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException or System.ComponentModel.Win32Exception or ArgumentException or InvalidOperationException or JsonException)
         {

@@ -7,12 +7,15 @@ internal sealed record ProductIdentity(string Id, string Name, string AppId, str
     static readonly ProductIdentity[] products =
     [
         new("voice-mixer-spk-router", "VoiceMixerSpkRouter", "KotorinToys.VoiceMixerSpkRouter"),
+        new(TranscriptionDistribution.Id, TranscriptionDistribution.Name, TranscriptionDistribution.AppId),
+        new(PppaintDistribution.Id, PppaintDistribution.Name, PppaintDistribution.AppId),
         new("host", "KotorinToys", "KotorinToys"),
+        new("md-visualizer", "MdVisualizer", "KotorinToys.MdVisualizer"),
         new("live-text-marker", "LiveTextMarker", "KotorinToys.LiveTextMarker"),
         new("smart-paste", "SmartPaste", "KotorinToys.SmartPaste"),
         new("ss-capture", "SSCapture", "KotorinToys.SSCapture"),
         new("shortcut-key-counter", "ShortcutKeyCounter", "KotorinToys.ShortcutKeyCounter"),
-        new("capchun-screen", "CapchunScreen", "KotorinToys.CapchunScreen", "CapchunWindow"),
+        new("capchun-screen", "CapchunWindow", "KotorinToys.CapchunScreen", "CapchunScreen"),
         new("chulip-video", "ChulipVideo", "KotorinToys.ChulipVideo", "ChulipVideo-CSharp"),
         new("chunap-tool", "ChunapTool", "KotorinToys.ChunapTool"),
         new("http-selector", "HttpSelector", "KotorinToys.HttpSelector"),
@@ -35,9 +38,15 @@ internal sealed record ProductIdentity(string Id, string Name, string AppId, str
     public static ProductIdentity? FromTool(ToolDefinition tool)
     {
         if (tool == null || string.IsNullOrWhiteSpace(tool.Id)) return null;
+        if (tool.Id == TranscriptionDistribution.Id)
+            return TranscriptionDistribution.Supports(tool) ? byId[tool.Id] : null;
+        if (tool.Id == PppaintDistribution.Id)
+            return PppaintDistribution.Supports(tool) ? byId[tool.Id] : null;
         if (byId.TryGetValue(tool.Id, out var known))
             return known.Name == tool.Name && known.AppId == tool.AppId &&
-                (string.IsNullOrEmpty(tool.RepositoryUrl) || tool.RepositoryUrl == "https://github.com/KotorinChunChun/" + known.Repository) ? known : null;
+                (string.IsNullOrEmpty(tool.RepositoryUrl) || tool.RepositoryUrl == "https://github.com/KotorinChunChun/" + known.Repository ||
+                    (known.Id == "capchun-screen" && tool.RepositoryUrl == "https://github.com/KotorinChunChun/CapchunWindow"))
+                ? known : null;
         if (tool.Msix != null || tool.Id is "host" or "dashboard" || tool.Name == "KotorinToys" ||
             tool.AppId != "KotorinToys." + tool.Name || tool.InstalledExecutable != tool.Name + ".exe" ||
             string.IsNullOrEmpty(tool.RepositoryUrl) || !OnlineToolCatalog.IsRepositoryUrl(tool.RepositoryUrl) ||

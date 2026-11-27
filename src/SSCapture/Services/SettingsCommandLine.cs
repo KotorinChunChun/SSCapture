@@ -63,18 +63,24 @@ internal static class SettingsCommandLine
 
     private static void Import(SettingsStore store, AppSettings candidate, string singletonName, string managementId)
     {
-        using var singleton = new Mutex(false, singletonName);
-        bool owned;
-        try { owned = singleton.WaitOne(0); }
-        catch (AbandonedMutexException) { owned = true; }
-        if (!owned)
+        Mutex singleton;
+        try { singleton = new Mutex(false, singletonName); }
+        catch (UnauthorizedAccessException ex)
+        { throw new IOException("常駐アプリが管理者として実行中です。アプリの設定画面から取り込むか、管理者権限のターミナルから実行してください。", ex); }
+        using (singleton)
         {
-            var payload = JsonSerializer.SerializeToElement(candidate, SettingsStore.Options);
-            ManagementEndpoint.ImportSettingsAsync(managementId, payload).GetAwaiter().GetResult();
-            return;
-        }
+            bool owned;
+            try { owned = singleton.WaitOne(0); }
+            catch (AbandonedMutexException) { owned = true; }
+            if (!owned)
+            {
+                var payload = JsonSerializer.SerializeToElement(candidate, SettingsStore.Options);
+                ManagementEndpoint.ImportSettingsAsync(managementId, payload).GetAwaiter().GetResult();
+                return;
+            }
 
-        try { store.Import(candidate); }
-        finally { singleton.ReleaseMutex(); }
+            try { store.Import(candidate); }
+            finally { singleton.ReleaseMutex(); }
+        }
     }
 }
