@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 
 function Resolve-PayloadPath([string]$Root, [string]$Relative) {
     if ([string]::IsNullOrWhiteSpace($Relative) -or [IO.Path]::IsPathRooted($Relative) -or $Relative.Contains(':')) { throw '配布参照が相対パスではありません。' }
@@ -22,10 +22,13 @@ function Get-CurrentRuntimeVersion {
     return $version
 }
 
+$script:MarkdownLinkOrCodePattern = '(?:(?m)^[ \t]*(`{3,}|~{3,})[^\r\n]*\r?\n[\s\S]*?(?m)^[ \t]*\1[ \t]*(?=\r?$)|`+[^`\r\n]*`+)|(!?\[[^\]]*\])\(([^)]+)\)'
+
 function Assert-PayloadLinks([string]$Root) {
     foreach ($file in Get-ChildItem -LiteralPath $Root -Filter '*.md' -Recurse -File) {
-        foreach ($match in [regex]::Matches([IO.File]::ReadAllText($file.FullName), '\[[^\]]*\]\(([^)]+)\)')) {
-            $target = $match.Groups[1].Value.Trim('<','>')
+        foreach ($match in [regex]::Matches([IO.File]::ReadAllText($file.FullName), $script:MarkdownLinkOrCodePattern)) {
+            if (-not $match.Groups[2].Success) { continue }
+            $target = $match.Groups[3].Value.Trim('<','>')
             if ($target -match '^https?://|^#|^mailto:') { continue }
             $relative = [Uri]::UnescapeDataString(($target -split '#', 2)[0])
             $documentBase = [IO.Path]::GetRelativePath($Root, $file.DirectoryName)
@@ -46,6 +49,7 @@ function Get-ManagedDocumentImages {
         'docs/images/readme/capture-scene-two-clicks.png'
         'docs/images/readme/capture-scene-window.png'
         'docs/images/readme/capture-scene-fixed.png'
+        'docs/images/readme/capture-scene-window-margin.png'
     )
 }
 
@@ -128,20 +132,27 @@ function Copy-ManagedDocuments([string]$Source, [string]$Destination, [string]$V
         $targetFile = Resolve-PayloadPath $Destination $relative
         $sourceDirectory = Split-Path -Parent $sourceFile
         $content = [IO.File]::ReadAllText($sourceFile)
-        $content = [regex]::Replace($content, '(\[[^\]]*\])\(([^)]+)\)', {
+        $content = [regex]::Replace($content, $script:MarkdownLinkOrCodePattern, {
             param($match)
-            $link = $match.Groups[2].Value
+            if (-not $match.Groups[2].Success) { return $match.Value }
+            $label = $match.Groups[2].Value
+            $link = $match.Groups[3].Value
             if ($link -match '^https?://|^#|^mailto:') { return $match.Value }
             $parts = $link -split '#', 2
             $resolved = [IO.Path]::GetFullPath((Join-Path $sourceDirectory ([Uri]::UnescapeDataString($parts[0]))))
             $repositoryPath = [IO.Path]::GetRelativePath($Source, $resolved).Replace('\','/')
             $null = Resolve-PayloadPath $Source $repositoryPath
             if (-not (Test-Path -LiteralPath $resolved -PathType Leaf)) { throw "説明書の元参照がありません: $repositoryPath" }
-            if ($repositoryPath -eq 'LICENSE') { return $match.Groups[1].Value + "(${link}.txt)" }
+            if ($repositoryPath -eq 'LICENSE') { return $label + "(${link}.txt)" }
             if ($repositoryPath -in $documents -or $repositoryPath -in $images) { return $match.Value }
             $encoded = (($repositoryPath -split '/') | ForEach-Object { [Uri]::EscapeDataString($_) }) -join '/'
             $fragment = if ($parts.Count -eq 2) { '#' + $parts[1] } else { '' }
-            return $match.Groups[1].Value + "(https://github.com/KotorinChunChun/SSCapture/blob/v$Version/$encoded$fragment)"
+            $baseUrl = if ($label.StartsWith('!')) {
+                "https://raw.githubusercontent.com/KotorinChunChun/SSCapture/v$Version"
+            } else {
+                "https://github.com/KotorinChunChun/SSCapture/blob/v$Version"
+            }
+            return $label + "($baseUrl/$encoded$fragment)"
         })
         New-Item -ItemType Directory -Path (Split-Path -Parent $targetFile) -Force | Out-Null
         [IO.File]::WriteAllText($targetFile, $content, [Text.UTF8Encoding]::new($false))

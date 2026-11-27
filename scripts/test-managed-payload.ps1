@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param([string]$OutputRoot)
 . (Join-Path $PSScriptRoot 'managed-payload.ps1')
 $repository = Split-Path -Parent $PSScriptRoot
@@ -123,11 +123,22 @@ Case '同梱READMEと利用ガイドの画像およびライセンスをロー�
         'docs/usage.md#撮影中の画面')) {
         if (!$readme.Contains("($relative)")) { throw "READMEの参照がローカルにありません: $relative" }
     }
+    if (!$readme.Contains("(https://raw.githubusercontent.com/KotorinChunChun/SSCapture/v$fixtureVersion/docs/images/operations/ctrl-controls-drag.gif)")) {
+        throw 'READMEの未同梱画像参照がraw URLになっていません。'
+    }
     $usage = [IO.File]::ReadAllText((Join-Path $destination 'docs/usage.md'))
+    if (!$usage.Contains('(images/readme/capture-scene-window-margin.png)')) {
+        throw '利用ガイドのcapture-scene-window-margin.pngがローカル参照になっていません。'
+    }
     foreach ($image in Get-ManagedDocumentImages | Where-Object { $_ -like '*/capture-scene-*.png' }) {
         $relative = $image.Substring('docs/'.Length)
         if (!$usage.Contains("($relative)")) { throw "利用ガイドの参照がローカルにありません: $relative" }
     }
+}
+Case 'コードブロック内の括弧構文を説明書リンクと誤認しない' {
+    $codeSample = "説明`n``````powershell`n`$x = [int](Read-Host 'X座標')`n``````"
+    [IO.File]::WriteAllText((Join-Path $root 'README.md'), $codeSample)
+    try { Validate } finally { [IO.File]::WriteAllText((Join-Path $root 'README.md'), 'fixture') }
 }
 Case '目録の全件照合・欠落・追加・改変・重複' {
     $manifest = @(Get-PayloadManifest $root)

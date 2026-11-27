@@ -236,74 +236,80 @@ internal sealed partial class OutputRouter(string workRoot, Func<Bitmap, Task>? 
                 catch (Exception ex) { failed |= OutputDestination.File; errors.Add(ex); messages.Add("保存失敗: " + ex.Message); }
             }
         }
-        if (wantsClipboard && pathCopy && !saveCancelled)
+        TemporaryHandoff? sharedHandoff = null;
+        async ValueTask<TemporaryHandoff> AcquireTemporaryHandoffAsync()
         {
-            try
+            if (sharedHandoff is not null) return sharedHandoff;
+            var candidate = retry?.ExternalFile;
+            if (candidate?.TryRenew() != true)
             {
-                using var temporary = captureSettings!.DefaultDestination.HasFlag(OutputDestination.File) ? null : await prepareExternal();
-                string path = temporary?.Path ?? saved ?? throw new IOException("保存先のパスを取得できません。");
-                if (!File.Exists(path)) throw new FileNotFoundException("コピーするファイルが見つかりません。");
-                await (copyText ?? ClipboardWriter.CopyTextAsync)(path, CancellationToken.None);
-                succeeded |= OutputDestination.Clipboard;
-                messages.Add("ファイルパスをコピーしました。");
+                candidate?.Dispose();
+                candidate = await prepareExternal();
+                if (retry is not null) retry.ExternalFile = candidate;
             }
-            catch (Exception ex) { failed |= OutputDestination.Clipboard; errors.Add(ex); messages.Add("パスのコピー失敗: " + ex.Message); }
+            sharedHandoff = candidate;
+            return candidate;
         }
-        if (saveMetadata is not null && saved is not null && (succeeded.HasFlag(OutputDestination.File) || retry?.MetadataPending == true))
+        try
         {
-            try { await saveMetadata(saved); if (retry is not null) retry.MetadataPending = false; messages.Add("撮影情報JSONを保存しました。"); }
-            catch (Exception ex) { metadataFailed = true; if (retry is not null) retry.MetadataPending = true; errors.Add(ex); messages.Add("画像は保存済みですが撮影情報JSONを保存できません: " + ex.Message); }
-        }
-        if (destination.HasFlag(OutputDestination.ExternalApp) && !skipExternal)
-        {
-            try
+            if (wantsClipboard && pathCopy && !saveCancelled)
             {
-                var open = editor.Resolve(application);
-                if (destination.HasFlag(OutputDestination.File) && saved is null)
-                    throw new IOException("保存に失敗したため、編集アプリへ保存ファイルを渡せません。");
-                TemporaryHandoff? handoff = null;
                 try
                 {
-                    if (saved is null)
-                    {
-                        handoff = retry?.ExternalFile;
-                        if (handoff?.TryRenew() != true)
-                        {
-                            handoff?.Dispose();
-                            handoff = await prepareExternal();
-                            if (retry is not null) retry.ExternalFile = handoff;
-                        }
-                    }
-                    open(saved ?? handoff!.Path);
+                    string path = saved is not null ? saved
+                        : destination.HasFlag(OutputDestination.File) || captureSettings?.DefaultDestination.HasFlag(OutputDestination.File) == true
+                            ? throw new IOException("保存先のパスを取得できません。")
+                            : (await AcquireTemporaryHandoffAsync()).Path;
+                    if (!File.Exists(path)) throw new FileNotFoundException("コピーするファイルが見つかりません。");
+                    await (copyText ?? ClipboardWriter.CopyTextAsync)(path, CancellationToken.None);
+                    succeeded |= OutputDestination.Clipboard;
+                    messages.Add("ファイルパスをコピーしました。");
                 }
-                finally { handoff?.Dispose(); }
-                succeeded |= OutputDestination.ExternalApp;
-                messages.Add("外部アプリに送りました。");
+                catch (Exception ex) { failed |= OutputDestination.Clipboard; errors.Add(ex); messages.Add("パスのコピー失敗: " + ex.Message); }
             }
-            catch (Exception ex) { failed |= OutputDestination.ExternalApp; errors.Add(ex); messages.Add("外部アプリ失敗: " + ex.Message); }
-        }
-        if (openFolderAfterSave && saved is not null)
-        {
-            try { selectSavedFile(saved); if (messages.Count == 0) messages.Add("保存フォルダを開きました。"); }
-            catch (Exception ex) { folderOpenFailed = true; errors.Add(ex); messages.Add("保存済みですがフォルダを開けません: " + ex.Message); }
-        }
-        string result = messages.Count == 0 ? "出力先がすべてOFFです。" : string.Join(Environment.NewLine, messages);
-        bool attempted = succeeded != OutputDestination.None || failed != OutputDestination.None;
-        if (retry is not null) { retry.Pending = failed; retry.FolderPending = folderOpenFailed; retry.SavedPath = saved; }
-        try { completed?.Invoke(saved, succeeded != OutputDestination.None, attempted); }
-        finally
-        {
-            if (attempted || metadataFailed || folderOpenFailed || openFolderAfterSave && saved is not null)
+            if (saveMetadata is not null && saved is not null && (succeeded.HasFlag(OutputDestination.File) || retry?.MetadataPending == true))
             {
-                if (saved is null && notificationImage is not null) notificationPath ??= retry?.ExternalFile?.Path;
-                NotifyDelivered(new CaptureDelivery(intent, succeeded, failed, folderOpenFailed,
-                    succeeded.HasFlag(OutputDestination.File) ? saved : null, captureBounds, captureDescription, metadataFailed,
-                    saved is null ? notificationPath : null, notificationImage?.Invoke(), captureSettings,
-                    retry is { Failed: true } ? retry.Serial : null, saved is null ? prepareNotificationFile : null));
+                try { await saveMetadata(saved); if (retry is not null) retry.MetadataPending = false; messages.Add("撮影情報JSONを保存しました。"); }
+                catch (Exception ex) { metadataFailed = true; if (retry is not null) retry.MetadataPending = true; errors.Add(ex); messages.Add("画像は保存済みですが撮影情報JSONを保存できません: " + ex.Message); }
             }
+            if (destination.HasFlag(OutputDestination.ExternalApp) && !skipExternal)
+            {
+                try
+                {
+                    var open = editor.Resolve(application);
+                    if (destination.HasFlag(OutputDestination.File) && saved is null)
+                        throw new IOException("保存に失敗したため、編集アプリへ保存ファイルを渡せません。");
+                    string targetPath = saved ?? (await AcquireTemporaryHandoffAsync()).Path;
+                    open(targetPath);
+                    succeeded |= OutputDestination.ExternalApp;
+                    messages.Add("外部アプリに送りました。");
+                }
+                catch (Exception ex) { failed |= OutputDestination.ExternalApp; errors.Add(ex); messages.Add("外部アプリ失敗: " + ex.Message); }
+            }
+            if (openFolderAfterSave && saved is not null)
+            {
+                try { selectSavedFile(saved); if (messages.Count == 0) messages.Add("保存フォルダを開きました。"); }
+                catch (Exception ex) { folderOpenFailed = true; errors.Add(ex); messages.Add("保存済みですがフォルダを開けません: " + ex.Message); }
+            }
+            string result = messages.Count == 0 ? "出力先がすべてOFFです。" : string.Join(Environment.NewLine, messages);
+            bool attempted = succeeded != OutputDestination.None || failed != OutputDestination.None;
+            if (retry is not null) { retry.Pending = failed; retry.FolderPending = folderOpenFailed; retry.SavedPath = saved; }
+            try { completed?.Invoke(saved, succeeded != OutputDestination.None, attempted); }
+            finally
+            {
+                if (attempted || metadataFailed || folderOpenFailed || openFolderAfterSave && saved is not null)
+                {
+                    if (saved is null && notificationImage is not null) notificationPath ??= (sharedHandoff ?? retry?.ExternalFile)?.Path;
+                    NotifyDelivered(new CaptureDelivery(intent, succeeded, failed, folderOpenFailed,
+                        succeeded.HasFlag(OutputDestination.File) ? saved : null, captureBounds, captureDescription, metadataFailed,
+                        saved is null ? notificationPath : null, notificationImage?.Invoke(), captureSettings,
+                        retry is { Failed: true } ? retry.Serial : null, saved is null ? prepareNotificationFile : null));
+                }
+            }
+            if (errors.Count > 0) throw new IOException(result, new AggregateException(errors));
+            return result;
         }
-        if (errors.Count > 0) throw new IOException(result, new AggregateException(errors));
-        return result;
+        finally { sharedHandoff?.Dispose(); }
     }
 
     private string? DescribeCapture(Rectangle? bounds, IReadOnlyList<Rectangle>? capturedMonitors = null)

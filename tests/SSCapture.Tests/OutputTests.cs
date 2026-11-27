@@ -57,6 +57,22 @@ internal static partial class Program
             await router.ScreenshotAsync(image, OutputDestination.Clipboard | OutputDestination.File, settings,
                 requestFileName: () => Task.FromResult<ScreenshotFileName?>(null));
             Equal(2, paths.Count);
+
+            string sharedWork = Path.Combine(directory, "shared-work");
+            var copiedPaths = new List<string>();
+            var launchedPaths = new List<string>();
+            CaptureDelivery? sharedDelivery = null;
+            string fakeEditor = CreateFakeEditor(directory);
+            using var sharedRouter = new OutputRouter(sharedWork,
+                launch: info => launchedPaths.Add(info.ArgumentList.Single()),
+                delivered: result => { sharedDelivery = result; result.NotificationImage?.Dispose(); },
+                copyText: (path, _) => { copiedPaths.Add(path); return Task.CompletedTask; });
+            await sharedRouter.ScreenshotAsync(image, OutputDestination.Clipboard | OutputDestination.ExternalApp,
+                settings with { ImageEditorPath = fakeEditor, NotificationDurationSeconds = 5 });
+            string singleTemp = Directory.GetFiles(TemporaryHandoff.DirectoryFor(sharedWork), "*.png").Single();
+            Equal(singleTemp, copiedPaths.Single());
+            Equal(singleTemp, launchedPaths.Single());
+            Equal(singleTemp, sharedDelivery!.NotificationPath);
         })));
         Run("履歴は取得時刻を保持し命名時刻や完了順に左右されない", () => WithOutputDirectory(directory => RunOutputTask(async () =>
         {
