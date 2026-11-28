@@ -64,7 +64,7 @@ try
         // 呼出元は登録・目録・旧版を既に照合済み。欠落tool.jsonを回避するのはこの限定呼出だけ。
         var managed = TargetValidator.Definition with { AppId = "" };
         var result = await new ToolManager(target).Stop(managed, timeout.Token);
-        if (result.State != "停止中") throw new IOException("正常終了を確認できません: " + result.State + " / " + result.Detail);
+        if (result.State != "停止中") throw new StopMaintenanceException("正常終了を確認できません: " + result.State + " / " + result.Detail);
     }
     if (!new[] { "update", "observe-update", "commit-update", "recover-update", "remove", "commit-remove", "recover-remove" }.Contains(operation))
         throw new IOException("未対応の操作です。");
@@ -107,5 +107,11 @@ catch (Exception ex)
         catch (Exception) { /* 診断記録失敗でも操作の失敗を成功へ変えない。 */ }
     }
     Console.Error.WriteLine("SSCapture管理処理を中止しました: " + ex.Message);
-    return 1;
+    return ex switch
+    {
+        PendingMaintenanceException => 21,
+        StopMaintenanceException => 22,
+        UnregisteredTargetException => 23,
+        _ => 1
+    };
 }

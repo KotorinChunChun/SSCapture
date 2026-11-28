@@ -4,6 +4,8 @@ using KotorinToys;
 namespace SSCapture.Maintenance;
 
 internal sealed record FileChange(string Path, string? BeforeHash, string? AfterHash);
+internal sealed class PendingMaintenanceException() : IOException("未完了の操作があります。先に復旧してください。");
+internal sealed class StopMaintenanceException(string message) : IOException(message);
 internal sealed record OperationJournal(string Id, string Owner, string Root, string Kind, string Phase,
     string OldVersion, string NewVersion, FileChange[] Files, string? ReservationBefore = null,
     RegistrationBackup? RegistrationBefore = null, PayloadFile[]? InstallerBefore = null, PayloadFile[]? InstallerAfter = null);
@@ -72,7 +74,7 @@ internal sealed class UpdateTransaction(TargetValidator validator, Func<string, 
     public async Task Prepare(string root, string payload)
     {
         var pending = store.Load(root);
-        if (pending is { Phase: not ("completed" or "recovered") }) throw new IOException("未完了の操作があります。先に復旧してください。");
+        if (pending is { Phase: not ("completed" or "recovered") }) throw new PendingMaintenanceException();
         var incoming = PayloadManifest.Read(SafeFiles.Resolve(payload, "payload-manifest.json"));
         incoming.Verify(payload);
         var target = validator.Validate(root, true, true);

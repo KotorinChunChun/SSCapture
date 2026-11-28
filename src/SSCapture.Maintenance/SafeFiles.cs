@@ -74,6 +74,11 @@ internal static class SafeFiles
 internal sealed record PayloadFile(string Path, long Length, string Sha256);
 internal sealed record PayloadManifest(int SchemaVersion, string Id, string Version, PayloadFile[] Files, string? SetupSha256 = null)
 {
+    internal static bool IsRetainedDirectory(string name) =>
+        name.Equals("data", StringComparison.OrdinalIgnoreCase) ||
+        name.Equals("tools", StringComparison.OrdinalIgnoreCase) ||
+        name.Equals("Captures", StringComparison.OrdinalIgnoreCase);
+
     public static PayloadManifest Read(string path)
     {
         var value = SafeFiles.Read<PayloadManifest>(path);
@@ -93,7 +98,7 @@ internal sealed record PayloadManifest(int SchemaVersion, string Id, string Vers
             p.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0 ||
             System.Text.RegularExpressions.Regex.IsMatch(p, @"^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(\.|$)", System.Text.RegularExpressions.RegexOptions.IgnoreCase)) ||
             Path.IsPathRooted(path)) return false;
-        if (parts.Any(p => new[] { "data", "tools", "Captures", ".git", "private", "temp" }.Contains(p, StringComparer.OrdinalIgnoreCase))) return false;
+        if (parts.Any(p => IsRetainedDirectory(p) || new[] { ".git", "private", "temp" }.Contains(p, StringComparer.OrdinalIgnoreCase))) return false;
         if (parts.Length == 4 && string.Join('/', parts.Take(3)).Equals("docs/images/readme", StringComparison.OrdinalIgnoreCase)
             && Path.GetExtension(path).Equals(".png", StringComparison.OrdinalIgnoreCase)) return true;
         return new[] { ".exe", ".dll", ".json", ".md", ".txt" }.Contains(System.IO.Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);

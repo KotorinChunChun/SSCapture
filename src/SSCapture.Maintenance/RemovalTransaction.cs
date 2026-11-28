@@ -10,7 +10,7 @@ internal sealed class RemovalTransaction(TargetValidator validator, Func<string,
     static string Serialize(HostSettings value) => JsonSerializer.Serialize(value, ToolCatalog.Json);
     public async Task Prepare(string root)
     {
-        if (operations.Load(root) is { Phase: not ("completed" or "recovered") }) throw new IOException("未完了の操作があります。先に復旧してください。");
+        if (operations.Load(root) is { Phase: not ("completed" or "recovered") }) throw new PendingMaintenanceException();
         validator.Validate(root, false, false);
         await stop(root);
         var target = validator.Validate(root, false, false);

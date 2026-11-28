@@ -27,6 +27,24 @@ await Run("既知旧版のtool.json欠落だけを認識", () => Done(() =>
     Check(!File.Exists(Path.Combine(f.Root, "tool.json")));
 }));
 await Run("正式登録なしを拒否", async () => { var f = New(); f.Registration = null; await Rejected(() => Done(() => f.Validator.Validate(f.Root, true, true))); });
+await Run("削除後の利用者フォルダを保持して同じ場所に再インストール", async () =>
+{
+    var f = New();
+    foreach (string file in new[] { "SSCapture.exe", "SSCapture.dll", "old-runtime.txt", "unins000.exe" })
+        File.Delete(Path.Combine(f.Root, file));
+    f.Registration = null;
+    await f.Update.Prepare(f.Root, f.Payload);
+    f.InstallPayload();
+    f.Update.Recover(f.Root);
+    f.CheckData();
+    Check(!File.Exists(Path.Combine(f.Root, "SSCapture.exe")));
+    Directory.CreateDirectory(Path.Combine(f.Root, "unknown"));
+    await Rejected(() => f.Update.Prepare(f.Root, f.Payload));
+    Directory.Delete(Path.Combine(f.Root, "unknown"));
+    File.WriteAllText(Path.Combine(f.Root, "README.md"), "user file");
+    await Rejected(() => f.Update.Prepare(f.Root, f.Payload));
+    Check(File.ReadAllText(Path.Combine(f.Root, "README.md")) == "user file");
+});
 await Run("既知日本語setupの旧版表示名を限定認識", async () =>
 {
     var f = New(); f.Registration = f.Registration! with { Name = "SSCapture バージョン 0.1.2" };

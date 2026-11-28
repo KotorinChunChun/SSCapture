@@ -49,15 +49,29 @@ Filename: "{app}\SSCapture.exe"; Parameters: "--settings"; Description: "SSCaptu
 var
   Prepared, Completed, RemovalPrepared, RemovalCompleted: Boolean;
   Helper, Payload: String;
+  LastManagedExitCode: Integer;
 
 function Managed(const Operation: String; const Extra: String): Boolean;
 var
   Code: Integer;
 begin
+  Code := -1;
   Result := Exec(Helper, '--product SSCapture --root "' + ExpandConstant('{app}') +
     '/" --operation ' + Operation + Extra, '', SW_HIDE, ewWaitUntilTerminated, Code);
   Result := Result and (Code = 0);
+  LastManagedExitCode := Code;
   Log('SSCapture Maintenance ' + Operation + ': ' + IntToStr(Code));
+end;
+
+function MaintenanceFailureMessage: String;
+begin
+  case LastManagedExitCode of
+    21: Result := '前回の更新または削除が未完了です。利用者データと操作記録を保持しています。復旧手順を確認してください。';
+    22: Result := 'SSCaptureを正常終了できません。撮影・録画・出力を完了してトレイから終了してください。管理者として実行中の場合もトレイから終了できます。';
+    23: Result := '導入先に製品の正式な登録がないファイルまたはフォルダが残っています。復旧手順を確認してください。';
+  else
+    Result := 'SSCaptureの導入先または配布ファイルを確認できません。復旧手順で管理ログの確認方法を参照してください。';
+  end;
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
@@ -68,7 +82,7 @@ begin
   Payload := ExpandConstant('{tmp}\payload');
   Helper := Payload + '\maintenance\KotorinToys.Maintenance.exe';
   if not Managed('update', ' --payload "' + Payload + '/"') then
-    Result := '導入先の照合または正常終了を確認できません。撮影・出力を完了して再試行してください。未完了の管理記録がある場合は復旧手順を確認してください。'
+    Result := MaintenanceFailureMessage
   else Prepared := True;
 end;
 
@@ -130,6 +144,7 @@ begin
   if not Result then Exit;
   Helper := Payload + '\KotorinToys.Maintenance.exe';
   Result := Managed('remove', '');
+  if not Result then SuppressibleMsgBox(MaintenanceFailureMessage, mbError, MB_OK, IDOK);
   RemovalPrepared := Result;
 end;
 

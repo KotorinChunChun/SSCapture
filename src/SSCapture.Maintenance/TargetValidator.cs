@@ -9,6 +9,7 @@ namespace SSCapture.Maintenance;
 internal sealed record Registration(string Directory, string Name, string Version, string Uninstall);
 internal sealed record ExecutableIdentity(string Product, string Version, string FileVersion, string AssemblyVersion);
 internal sealed record ValidatedTarget(string Root, string Version, bool Legacy, bool Fresh, PayloadManifest? Manifest);
+internal sealed class UnregisteredTargetException(string message) : IOException(message);
 
 internal sealed class TargetValidator(
     Func<Registration?>? readRegistration = null,
@@ -47,8 +48,12 @@ internal sealed class TargetValidator(
         var registration = CurrentRegistration();
         if (registration is null)
         {
-            if (!allowFresh || Directory.Exists(root) && Directory.EnumerateFileSystemEntries(root).Any())
-                throw new IOException("正式登録がない既存配置へ上書きしません。");
+            if (!allowFresh)
+                throw new UnregisteredTargetException("正式登録がない配置です。");
+            if (Directory.Exists(root) && Directory.EnumerateFileSystemEntries(root).Any(entry =>
+                !PayloadManifest.IsRetainedDirectory(Path.GetFileName(entry)) ||
+                (File.GetAttributes(entry) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory))
+                throw new UnregisteredTargetException("正式登録がなく、導入先に利用者データ用フォルダ以外の項目が残っています。");
             return new(root, "", false, true, null);
         }
         if (!string.Equals(SafeFiles.Root(registration.Directory), root, StringComparison.OrdinalIgnoreCase) ||
