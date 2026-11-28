@@ -8,6 +8,45 @@ internal static partial class Program
 {
     private static void FrozenCaptureTests()
     {
+        Run("途中でカーソルをON・OFF・ONに切り替えても各フレームのカーソルは開始位置と形を使う", () =>
+        {
+            Rectangle monitor = new(-80, 0, 80, 60);
+            Point start = new(-60, 15), menu = new(-25, 30);
+            using var shape = SolidCaptureImage(new(3, 3), Color.Lime);
+            using var sample = new SelectionPointer(CursorSnapshot.FromImage(shape, start, new(1, 1)), start, DateTimeOffset.Now);
+            int frameNumber = 0;
+            DesktopSnapshot Capture(bool include)
+            {
+                var pixels = SolidCaptureImage(monitor.Size, ++frameNumber % 2 == 0 ? Color.RoyalBlue : Color.Firebrick);
+                return DesktopSnapshot.CreateFrame(pixels, monitor, [monitor], null, sample.Cursor, include, true, true,
+                    sample.ObservedAt.AddSeconds(frameNumber), sample.Position, sample.ObservedAt);
+            }
+            foreach (bool freeze in new[] { true, false })
+            {
+                var session = new SessionController(new(CaptureMode.Rectangle, CaptureIntent.Screenshot, OutputDestination.Clipboard,
+                    FreezeFrame: freeze, IncludeCursor: false), Capture(false), [], initialPointer: start,
+                    recapture: (include, _) => Capture(include));
+                try
+                {
+                    session.ApplyPointerInput(menu, CaptureModifiers.None);
+                    foreach (bool enabled in new[] { true, false, true })
+                    {
+                        session.ChangeCaptureSourceAsync(freeze, enabled).GetAwaiter().GetResult();
+                        Equal(enabled, session.OutputSettings.IncludeCursor);
+                        Equal(enabled, session.Snapshot.Pointer!.Drawn);
+                        Equal(sample.ObservedAt, session.Snapshot.Pointer.ObservedAt);
+                        Equal(enabled, Pixel(session.Snapshot.Image, monitor, start) == Color.Lime.ToArgb());
+                        Check(Pixel(session.Snapshot.Image, monitor, menu) != Color.Lime.ToArgb(), "メニュー位置にカーソルを描画しました。");
+                    }
+                    session.CompleteSelection(new(monitor, null, OutputDestination.Clipboard));
+                    using var outcome = WaitForFrozenSelection(session);
+                    Equal(Color.Lime.ToArgb(), Pixel(outcome.Image!, monitor, start));
+                    Check(Pixel(outcome.Image!, monitor, menu) != Color.Lime.ToArgb(), "確定時にメニュー位置にカーソルを描画しました。");
+                }
+                finally { session.Cancel(); }
+            }
+        });
+
         Run("Win選択は画面固定と遮蔽にかかわらずWGCを使い、開始カーソル付きのプレビューを再利用する", () =>
         {
             Rectangle desktop = new(-50, -30, 120, 100), bounds = new(-30, -10, 50, 50);

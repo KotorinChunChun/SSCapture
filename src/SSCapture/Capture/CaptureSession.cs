@@ -43,6 +43,7 @@ internal static class CaptureSession
         // Freeze the current desktop before showing the selection overlays.
         bool metadata = !options.SelectionOnly && options.Intent == CaptureIntent.Screenshot && options.OutputSettings is { } settings && Services.CaptureMetadata.RequiresPreparation(settings);
         bool captureTargets = options.Intent == CaptureIntent.Screenshot;
+        using var selectionPointer = captureTargets ? SelectionPointer.Capture(initialPointer) : null;
         DesktopSnapshot snapshot = await TakeSelectionFrameAsync(options.IncludeCursor, metadata, options.FreezeFrame);
         IReadOnlyList<CaptureWindow> windows;
         try
@@ -81,8 +82,14 @@ internal static class CaptureSession
         Task<DesktopSnapshot> TakeSelectionFrameAsync(bool cursor, bool observe, bool freeze) => captureTargets && freeze
             || captureTargets && (options.OutputSettings ?? new Services.AppSettings()).CaptureMouse is
                 { BeforeLeftAction: CaptureClickAction.Select, UnmodifiedLeftClick: CaptureSingleClickAction.Control }
-            ? DesktopSnapshot.TakeFrozenSelectionAsync(cursor, observe)
-            : Task.FromResult(DesktopSnapshot.Take(cursor, observe, keepCursor: captureTargets));
+            ? DesktopSnapshot.TakeFrozenSelectionAsync(cursor, observe, selectionPointer)
+            : Task.FromResult(DesktopSnapshot.Take(cursor, observe, keepCursor: captureTargets, selectionPointer: selectionPointer));
+
+        DesktopSnapshot RetakeDesktop(bool includeCursor, bool observeContext)
+        {
+            CaptureNative.SynchronizeDesktop();
+            return DesktopSnapshot.Take(includeCursor, observeContext, selectionPointer: selectionPointer);
+        }
     }
 
     /// <summary>Consumes snapshot. Never reads desktop pixels or enumerates real windows.</summary>
@@ -122,12 +129,6 @@ internal static class CaptureSession
     {
         using CaptureOutcome outcome = await SelectAsync(new CaptureOptions(mode, CaptureIntent.Screenshot, OutputDestination.Clipboard), snapshot);
         return outcome.Image is null ? null : (Bitmap)outcome.Image.Clone();
-    }
-
-    private static DesktopSnapshot RetakeDesktop(bool includeCursor, bool observeContext)
-    {
-        CaptureNative.SynchronizeDesktop();
-        return DesktopSnapshot.Take(includeCursor, observeContext);
     }
 
     internal static bool SameMonitors(IEnumerable<Rectangle> left, IEnumerable<Rectangle> right) =>
@@ -1182,7 +1183,7 @@ internal sealed partial class SessionController
         IReadOnlyList<CaptureWindow> group = control || clientOnly ? [target] : findWindowGroup(target);
         DesktopSnapshot snapshot = Snapshot;
         bool frozenPreview = FrozenScreenshot && control;
-        bool selectionCursor = !control && IsScreenshot;
+        bool selectionCursor = IsScreenshot && !frozenPreview;
         var pending = windowPreview = new WindowCapturePreview(target, OutputSettings.IncludeCursor, group, clientOnly,
             frozenPreview ? () => ReadFrozenPreview(snapshot, target, group, clientOnly, controlArea) : null,
             selectionCursor, selectionCursor && OutputSettings.IncludeCursor ? snapshot.StartCursor?.Copy() : null, takeWindowFrame);
@@ -1651,11 +1652,11 @@ internal sealed partial class SessionController
                 {
                     var capture = await IsolatedWindowCapture.TakeControlsAsync(controlGroup.Targets,
                         OutputSettings with { DefaultDestination = Destination }, Snapshot.Context?.FocusedElement,
-                        takeFrame: confirmedControlPreviews is null ? null : TakeControlFrameAsync,
+                        takeFrame: TakeControlFrameAsync,
                         takeBackground: OutputSettings.FreezeFrame || options.Intent == CaptureIntent.Recording
                             ? bounds => CaptureGeometry.Crop(Snapshot.Image, Snapshot.Bounds, bounds, minimumSize: 1)
                                 ?? throw new InvalidOperationException("選択したコントロールが開始時の画面範囲にありません。")
-                            : null);
+                            : null, selectionStart: Snapshot);
                     result = capture.Image;
                     metadata = capture.Metadata;
                 }
@@ -1664,8 +1665,8 @@ internal sealed partial class SessionController
                     if (target is null) throw new InvalidOperationException("撮影するウィンドウを選択してください。");
                     var capture = await IsolatedWindowCapture.TakeAsync(target, OutputSettings with { DefaultDestination = Destination },
                         Snapshot.Context?.FocusedElement, confirmedPreview, groupWindows ? group : [target], roots, clientOnly,
-                        wgcWindow ? Snapshot : null,
-                        wgcWindow ? token => IsolatedWindowCapture.TakeSelectionFrameAsync(groupWindows ? group : [target],
+                        IsScreenshot ? Snapshot : null,
+                        IsScreenshot ? token => IsolatedWindowCapture.TakeSelectionFrameAsync(groupWindows ? group : [target],
                             (roots ?? [target]).Select(window => window.Handle).ToHashSet(), clientOnly,
                             OutputSettings.IncludeCursor ? Snapshot.StartCursor : null, token, takeWindowFrame) : null);
                     if (control is not null || selection.TargetMargin is not null)
@@ -1725,12 +1726,13 @@ internal sealed partial class SessionController
 
         async Task<WindowCaptureFrame> TakeControlFrameAsync(CaptureWindow window, bool includeCursor, CancellationToken token)
         {
-            if (confirmedControlPreviews!.TryGetValue(window, out var preview) && preview.IncludeCursor == includeCursor)
+            if (confirmedControlPreviews?.TryGetValue(window, out var preview) == true && preview.IncludeCursor == includeCursor)
             {
                 try { return await preview.TakeAsync(); }
                 catch (Exception ex) when (IsolatedWindowCapture.IsCaptureFailure(ex)) { }
             }
-            return await IsolatedWindowCapture.TakeFrameAsync(window, includeCursor, token);
+            return await IsolatedWindowCapture.TakeSelectionFrameAsync([window], new HashSet<nint> { window.Handle }, false,
+                includeCursor ? Snapshot.StartCursor : null, token, takeWindowFrame);
         }
     }
 

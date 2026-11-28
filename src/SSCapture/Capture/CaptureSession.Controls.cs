@@ -268,7 +268,8 @@ internal sealed partial class SessionController
         {
             var window = target.Window;
             if (previews.ContainsKey(window)) continue;
-            var preview = new WindowCapturePreview(window, OutputSettings.IncludeCursor, [window]);
+            var preview = new WindowCapturePreview(window, OutputSettings.IncludeCursor, [window], useSelectionCursor: true,
+                selectionCursor: OutputSettings.IncludeCursor ? Snapshot.StartCursor?.Copy() : null);
             previews.Add(window, preview);
             _ = ShowControlDragFrameAsync(previews, preview);
         }

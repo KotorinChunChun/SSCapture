@@ -14,7 +14,8 @@ internal static class IsolatedWindowCapture
         if (takeSelectionFrame is null) _ = CaptureNative.RequireCaptureWindow(target);
         bool observe = settings.DefaultDestination.HasFlag(OutputDestination.File) && settings.MetadataMode != CaptureMetadataMode.None;
         using var cursor = observe && selectionStart is null ? CursorSnapshot.Capture() : null;
-        Point point = observe ? cursor?.ScreenPosition ?? CaptureNative.CursorPosition() : Point.Empty;
+        Point point = !observe ? Point.Empty : selectionStart is not null
+            ? selectionStart.StartCursor?.ScreenPosition ?? Point.Empty : cursor?.ScreenPosition ?? CaptureNative.CursorPosition();
         DateTimeOffset observedAt = DateTimeOffset.Now;
         WindowCaptureFrame frame = await CaptureOrReuseAsync();
         Bitmap image = frame.Image;
@@ -91,17 +92,19 @@ internal static class IsolatedWindowCapture
     internal static async Task<(Bitmap Image, CaptureMetadata? Metadata)> TakeControlsAsync(
         IReadOnlyList<CaptureControlTarget> targets, AppSettings settings, ElementMetadata? focusAtSelectionStart = null,
         Func<CaptureWindow, bool, CancellationToken, Task<WindowCaptureFrame>>? takeFrame = null,
-        Func<Rectangle, Bitmap>? takeBackground = null)
+        Func<Rectangle, Bitmap>? takeBackground = null, DesktopSnapshot? selectionStart = null)
     {
         bool observe = settings.DefaultDestination.HasFlag(OutputDestination.File) && settings.MetadataMode != CaptureMetadataMode.None;
-        using var cursor = observe ? CursorSnapshot.Capture() : null;
-        Point point = observe ? cursor?.ScreenPosition ?? CaptureNative.CursorPosition() : Point.Empty;
+        using var cursor = observe && selectionStart is null ? CursorSnapshot.Capture() : null;
+        Point point = !observe ? Point.Empty : selectionStart is not null
+            ? selectionStart.StartCursor?.ScreenPosition ?? Point.Empty : cursor?.ScreenPosition ?? CaptureNative.CursorPosition();
         DateTimeOffset observedAt = DateTimeOffset.Now;
         takeFrame ??= TakeFrameAsync;
         Rectangle bounds = targets.Select(target => target.Bounds).Aggregate(Rectangle.Union);
         var groups = targets.GroupBy(target => target.Window.Handle).OrderByDescending(group => group.First().Window.ZOrder).ToArray();
         var result = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppArgb);
         DateTimeOffset capturedAt = observedAt;
+        bool cursorComposited = false;
         try
         {
             using (Graphics graphics = Graphics.FromImage(result))
@@ -118,6 +121,7 @@ internal static class IsolatedWindowCapture
                     WindowCaptureFrame frame = await takeFrame(window, settings.IncludeCursor, CancellationToken.None);
                     using var raw = frame.Image;
                     capturedAt = frame.CapturedAt;
+                    cursorComposited |= frame.CursorComposited;
                     if (frame.Bounds.Location != window.Bounds.Location || group.Any(target => !frame.Bounds.Contains(target.Bounds)))
                         throw new InvalidOperationException("対象の位置が変わりました。もう一度選び直してください。");
                     graphics.DrawImageUnscaled(raw, frame.Bounds.X - bounds.X, frame.Bounds.Y - bounds.Y);
@@ -125,8 +129,10 @@ internal static class IsolatedWindowCapture
             }
 
             if (!observe) return (result, null);
-            var context = await CaptureContextClient.Shared.ObserveAsync(point);
-            var pointer = new PointerObservation(observedAt, PixelPoint.From(point), cursor is not null, cursor is not null && settings.IncludeCursor);
+            var context = selectionStart is null ? await CaptureContextClient.Shared.ObserveAsync(point)
+                : selectionStart.Context ?? CaptureContextWorker.Unavailable("snapshotContextUnavailable");
+            var pointer = selectionStart?.Pointer is { } original ? original with { Drawn = cursorComposited }
+                : new PointerObservation(observedAt, PixelPoint.From(point), cursor is not null, cursor is not null && settings.IncludeCursor);
             return (result, CaptureMetadata.Create(bounds, settings.ScreenshotPaddingPixels, capturedAt, pointer,
                 context with { FocusAtSelectionStart = focusAtSelectionStart }));
         }

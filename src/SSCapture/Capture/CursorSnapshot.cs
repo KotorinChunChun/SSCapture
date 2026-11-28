@@ -5,6 +5,17 @@ using Microsoft.Win32.SafeHandles;
 
 namespace SSCapture.Capture;
 
+internal sealed record SelectionPointer(CursorSnapshot? Cursor, Point Position, DateTimeOffset ObservedAt) : IDisposable
+{
+    internal static SelectionPointer Capture(Point position)
+    {
+        var cursor = CursorSnapshot.Capture();
+        return new(cursor, cursor?.ScreenPosition ?? position, DateTimeOffset.Now);
+    }
+
+    public void Dispose() => Cursor?.Dispose();
+}
+
 /// <summary>Owns the cursor shape and physical position captured before selection UI appears.</summary>
 internal sealed class CursorSnapshot : IDisposable
 {

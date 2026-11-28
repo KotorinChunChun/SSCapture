@@ -39,12 +39,15 @@ internal sealed class DesktopSnapshot : IDisposable
     // Two bounded UIA passes bracket a single immutable pixel capture.
     private const int LayoutPassMilliseconds = 450;
 
-    internal static async Task<DesktopSnapshot> TakeFrozenSelectionAsync(bool includeCursor, bool observePointer)
+    internal static async Task<DesktopSnapshot> TakeFrozenSelectionAsync(bool includeCursor, bool observePointer, SelectionPointer? selectionPointer = null)
     {
+        // The UIA pass can outlive a cancellation of the selection session.
+        using var cursorCopy = selectionPointer?.Cursor?.Copy();
+        if (selectionPointer is not null) selectionPointer = selectionPointer with { Cursor = cursorCopy };
         var monitors = CaptureNative.MonitorBounds();
         Rectangle desktop = monitors.Aggregate(Rectangle.Union);
         if (CaptureNative.ReadFrozenWindows(desktop, includeControls: false) is not { } windows)
-            return Take(includeCursor, observePointer, captureTargets: true, keepCursor: true);
+            return Take(includeCursor, observePointer, captureTargets: true, keepCursor: true, selectionPointer: selectionPointer);
 
         Point pointer = CaptureNative.CursorPosition();
         nint foreground = CaptureNative.GetForegroundWindow();
@@ -52,7 +55,7 @@ internal sealed class DesktopSnapshot : IDisposable
             .OrderByDescending(window => window.Target.Handle == foreground)
             .ThenByDescending(window => window.Target.Bounds.Contains(pointer)).ToArray();
         var before = await ObserveLayoutsAsync(candidates);
-        var snapshot = Take(includeCursor, observePointer, captureTargets: true, keepCursor: true);
+        var snapshot = Take(includeCursor, observePointer, captureTargets: true, keepCursor: true, selectionPointer: selectionPointer);
         if (snapshot.FrozenTargets is { } targets && before.Count != 0)
             snapshot.FrozenControlsReady = Task.Run(() => VerifyLayoutsAsync(targets, before));
         return snapshot;
@@ -94,15 +97,14 @@ internal sealed class DesktopSnapshot : IDisposable
     }
 
     internal static DesktopSnapshot Take(bool includeCursor = false, bool observePointer = false, bool captureTargets = false,
-        bool keepCursor = false)
+        bool keepCursor = false, SelectionPointer? selectionPointer = null)
     {
         IReadOnlyList<Rectangle> monitors = CaptureNative.MonitorBounds();
         Rectangle desktop = monitors.Aggregate(Rectangle.Union);
         var before = captureTargets ? CaptureNative.ReadFrozenWindows(desktop) : null;
         DateTimeOffset pointerAt = DateTimeOffset.Now;
-        using CursorSnapshot? cursor = includeCursor || observePointer || keepCursor ? CursorSnapshot.Capture() : null;
-        Services.PointerObservation? pointer = observePointer ? new(pointerAt,
-            Services.PixelPoint.From(cursor?.ScreenPosition ?? CaptureNative.CursorPosition()), cursor is not null, includeCursor && cursor is not null) : null;
+        using CursorSnapshot? sampledCursor = selectionPointer is null && (includeCursor || observePointer || keepCursor) ? CursorSnapshot.Capture() : null;
+        CursorSnapshot? cursor = selectionPointer?.Cursor ?? sampledCursor;
         Bitmap image = new(desktop.Width, desktop.Height, PixelFormat.Format32bppArgb);
         try
         {
@@ -123,22 +125,34 @@ internal sealed class DesktopSnapshot : IDisposable
             }
             var frozenTargets = before is not null && CaptureNative.ReadFrozenWindows(desktop) is { } after
                 ? FrozenCaptureTargets.Compare(before, after) : null;
-            if (includeCursor && cursor is not null)
-            {
-                using Region monitorClip = new();
-                monitorClip.MakeEmpty();
-                foreach (Rectangle monitor in monitors)
-                    monitorClip.Union(new Rectangle(monitor.X - desktop.X, monitor.Y - desktop.Y, monitor.Width, monitor.Height));
-                cursor.Draw(image, desktop.Location, monitorClip);
-            }
-            return new DesktopSnapshot(image, desktop, monitors, frozenTargets, keepCursor ? cursor?.Copy() : null)
-                { CapturedAt = pointerAt, Pointer = pointer };
+            return CreateFrame(image, desktop, monitors, frozenTargets, cursor, includeCursor, observePointer, keepCursor, pointerAt,
+                selectionPointer?.Position ?? cursor?.ScreenPosition ?? (observePointer ? CaptureNative.CursorPosition() : Point.Empty),
+                selectionPointer?.ObservedAt ?? pointerAt);
         }
         catch
         {
             image.Dispose();
             throw;
         }
+    }
+
+    internal static DesktopSnapshot CreateFrame(Bitmap image, Rectangle desktop, IReadOnlyList<Rectangle> monitors,
+        FrozenCaptureTargets? targets, CursorSnapshot? cursor, bool includeCursor, bool observePointer, bool keepCursor,
+        DateTimeOffset capturedAt, Point pointerPosition, DateTimeOffset pointerAt)
+    {
+        if (includeCursor && cursor is not null)
+        {
+            using Region monitorClip = new();
+            monitorClip.MakeEmpty();
+            foreach (Rectangle monitor in monitors)
+                monitorClip.Union(new Rectangle(monitor.X - desktop.X, monitor.Y - desktop.Y, monitor.Width, monitor.Height));
+            cursor.Draw(image, desktop.Location, monitorClip);
+        }
+        return new DesktopSnapshot(image, desktop, monitors, targets, keepCursor ? cursor?.Copy() : null)
+        {
+            CapturedAt = capturedAt,
+            Pointer = observePointer ? new(pointerAt, PixelPoint.From(pointerPosition), cursor is not null, includeCursor && cursor is not null) : null
+        };
     }
 
     public void Dispose()
