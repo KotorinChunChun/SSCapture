@@ -39,4 +39,23 @@ internal static class CaptureTargetMargin
             return cropped;
         throw new InvalidOperationException("選択した範囲がウィンドウ画像の外にあります。もう一度選び直してください。");
     }
+
+    internal static Bitmap ComposeFrame(Bitmap image, Rectangle source, Rectangle bounds, int minimumSize,
+        Func<Rectangle, Bitmap> takeBackground)
+    {
+        if (source.Contains(bounds)) return CropFrame(image, source, bounds, minimumSize);
+        var result = takeBackground(bounds);
+        try
+        {
+            using var graphics = Graphics.FromImage(result);
+            graphics.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceCopy;
+            graphics.DrawImageUnscaled(image, source.X - bounds.X, source.Y - bounds.Y);
+            return result;
+        }
+        catch { result.Dispose(); throw; }
+    }
+
+    internal static Bitmap CropBackground(DesktopSnapshot snapshot, Rectangle bounds) =>
+        CaptureGeometry.Crop(snapshot.Image, snapshot.Bounds, bounds, minimumSize: 1)
+        ?? throw new InvalidOperationException("広げた範囲が撮影開始時の画面内にありません。");
 }

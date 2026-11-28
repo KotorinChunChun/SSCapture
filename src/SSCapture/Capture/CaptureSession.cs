@@ -241,8 +241,8 @@ internal sealed partial class SessionController
     internal Rectangle HighlightForOverlay(Rectangle monitor) => SelectingControl ? controlDrag?.SelectionBounds ?? ControlBounds : MarginSelection is Rectangle adjusted ? adjusted : FreeDesktopDrag
         ? targetDrag?.Monitors.Contains(monitor) == true ? monitor : Rectangle.Empty : HighlightedWindow;
     internal Rectangle DisplaySelection => SelectingControl ? controlDrag?.SelectionBounds ?? ControlBounds
-        : UsesClientWindowArea && !SelectingDesktop ? HighlightedWindow : MarginSelection ??
-            (SelectingDesktop || HasWindowDrag ? Rectangle.Empty : PreviewFrame?.Bounds ?? Selection);
+        : MarginSelection ?? (UsesClientWindowArea && !SelectingDesktop ? HighlightedWindow
+            : SelectingDesktop || HasWindowDrag ? Rectangle.Empty : PreviewFrame?.Bounds ?? Selection);
 
     internal CaptureMode Mode { get; private set; }
     internal bool Grid20 => gesture.Grid20;
@@ -1130,8 +1130,9 @@ internal sealed partial class SessionController
     private void RefreshOverlays()
     {
         UpdateWindowPreview();
-        if (UsesClientWindowArea && !SelectingControl) ResetTargetMargin();
+        if (UsesClientWindowArea && !SelectingControl && !UsesWindowSource) ResetTargetMargin();
         else UpdateTargetMargin();
+        UpdateMarginPreview();
         UpdateGuidePointer();
         overlayUpdatePending = true;
         if (snapTimer?.Enabled != true) UpdateOverlays();
@@ -1142,7 +1143,7 @@ internal sealed partial class SessionController
         overlayUpdatePending = false;
         if (!starting && !refreshing && (windowPreview is not null || FreeDesktopDrag || auxiliaryOverlays.Count != 0))
         {
-            Rectangle previewBounds = PreviewFrame?.Bounds ?? Rectangle.Empty;
+            Rectangle previewBounds = DisplayPreviewFrame?.Bounds ?? Rectangle.Empty;
             bool NeedsAuxiliary(Rectangle monitor) => FreeDesktopDrag ? targetDrag?.Monitors.Contains(monitor) == true
                 : !previewBounds.IsEmpty && previewBounds.IntersectsWith(monitor);
             foreach (CaptureOverlay overlay in auxiliaryOverlays.ToArray())
@@ -1207,6 +1208,7 @@ internal sealed partial class SessionController
 
     private void ClearWindowPreview()
     {
+        ClearMarginPreview();
         WindowCapturePreview? old = windowPreview;
         windowPreview = null;
         windowPreviewIsControl = false;
@@ -1344,7 +1346,7 @@ internal sealed partial class SessionController
             : Mode == CaptureMode.Scroll && !gesture.HasDragged ? null
             : gesture.End(gesture.RawCurrent, Destination, lastSnap && precisePointer is null,
                 lastHeightLock, lastWidthLock, lastRectangleAction, precisePointer.HasValue);
-        if (selection is not null && !UsesClientWindowArea) selection = ApplyWindowMargin(selection);
+        if (selection is not null && (!UsesClientWindowArea || UsesWindowSource)) selection = ApplyWindowMargin(selection);
         bool restoreConfinement = FreeDesktopDrag;
         bool entirelyDesktop = desktopPress;
         ReleasePointer();
@@ -1554,7 +1556,7 @@ internal sealed partial class SessionController
         bool wgcWindow = IsScreenshot && useWindowSource && control is null && controlGroup is null;
         bool frozenTarget = (FrozenScreenshot || useStartFrame) && !wgcWindow;
         bool clientOnly = UsesClientWindowArea && control is null && controlGroup is null && !entireMonitor && selection.WindowHitPoint is not null;
-        if (clientOnly) selection = selection with { TargetMargin = null };
+        if (clientOnly && !useWindowSource) selection = selection with { TargetMargin = null };
         bool singleWindow = roots is null && selection.WindowHitPoint is not null && (Mode == CaptureMode.Rectangle || HighlightWindow);
         bool groupWindows = !clientOnly && control is null && controlGroup is null && selection.TargetMargin is null && target is not null && HighlightWindow && !entireMonitor && IsScreenshot
             && (useWindowSource || !singleWindow);
@@ -1672,8 +1674,13 @@ internal sealed partial class SessionController
                     if (control is not null || selection.TargetMargin is not null)
                     {
                         using var raw = capture.Image;
-                        result = CaptureTargetMargin.CropFrame(raw, capture.Bounds, selection.Bounds, control is not null ? 1 : CaptureGeometry.MinimumSize);
+                        result = CaptureTargetMargin.ComposeFrame(raw, capture.Bounds, selection.Bounds,
+                            control is not null || clientOnly ? 1 : CaptureGeometry.MinimumSize,
+                            area => CaptureTargetMargin.CropBackground(Snapshot, area));
                         metadata = capture.Metadata?.WithCrop(selection.Bounds).WithPadding(OutputSettings.ScreenshotPaddingPixels);
+                        if (metadata is { Pointer.InsideCapture: true } && Snapshot.Pointer is { Drawn: true, Screen: var cursor }
+                            && !capture.Bounds.Contains(cursor.X, cursor.Y))
+                            metadata = metadata with { Pointer = metadata.Pointer with { Drawn = true } };
                     }
                     else
                     {

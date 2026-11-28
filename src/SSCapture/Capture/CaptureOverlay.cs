@@ -371,7 +371,7 @@ internal sealed class CaptureOverlay : Form
             : new(Rectangle.Empty);
         magnifierQuadrant = lens.Quadrant;
         return new(session.Snapshot, session.Mode, session.DimCaptureBackground, session.HighlightWindow, selection, basis,
-            session.HighlightForOverlay(MonitorBounds), session.PreviewFrame, session.FixedSelectionValid, session.Points.Count,
+            session.HighlightForOverlay(MonitorBounds), session.DisplayPreviewFrame, session.FixedSelectionValid, session.Points.Count,
             dimensionsBounds, dimensions, hintBounds, hint, session.SelectionError, session.TargetDragPath.Count, session.TargetDragBounds,
             session.TargetDragHighlights, session.ControlDragFrames, lens.Bounds, lens.Bounds.IsEmpty ? Point.Empty : session.MagnifierSample,
             lens.Bounds.IsEmpty ? Rectangle.Empty : session.MagnifierSelection,

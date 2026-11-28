@@ -84,7 +84,7 @@ internal static class InstantCapture
         var windows = CaptureNative.CaptureWindows(monitors.Aggregate(Rectangle.Union));
         CaptureWindow[] roots = recipe.ResolveWindows(windows, requireOriginalWindow: requireOriginalWindow);
         CaptureWindow target = roots[0];
-        if (recipe.ClientAreaOnly)
+        if (recipe.ClientAreaOnly && recipe.TargetMargin is null)
             return await TakeWindowAsync(target, settings, recipe.UseIsolatedWindow, clientAreaOnly: true);
         if (recipe.ControlGroup is { } controlGroup)
             return await TakeReplayControlsAsync(controlGroup, roots, monitors, recipe.UseIsolatedWindow, settings);
@@ -109,7 +109,8 @@ internal static class InstantCapture
                 return new(controlCapture.Image, edited, controlCapture.Metadata, null, controlSource);
             }
             var isolated = await IsolatedWindowCapture.TakeAsync(target, settings);
-            return CropIsolatedReplay(isolated, controlBounds, recipe.TargetMargin ?? 0, 1, settings.ScreenshotPaddingPixels, null, controlSource);
+            return CropIsolatedReplay(isolated, controlBounds, recipe.TargetMargin ?? 0, 1, settings.ScreenshotPaddingPixels,
+                null, controlSource, monitors, area => Take(area, settings.IncludeCursor));
         }
         var group = recipe.IncludeOwnedWindows
             ? roots.SelectMany(root => CaptureWindowGroups.ForegroundGroup(root, windows))
@@ -117,12 +118,14 @@ internal static class InstantCapture
             : roots;
         string title = roots.Length == 1 ? target.Title : $"ウィンドウ {roots.Length} 件";
         var source = new CaptureReplaySource.Windows(roots, recipe.UseIsolatedWindow, recipe.IncludeOwnedWindows, recipe.IsSingleWindowSelection)
-            { TargetMargin = recipe.TargetMargin };
+            { TargetMargin = recipe.TargetMargin, ClientAreaOnly = recipe.ClientAreaOnly };
         if (recipe.UseIsolatedWindow)
         {
-            var window = await IsolatedWindowCapture.TakeAsync(target, settings, foregroundFirst: group, requiredWindows: roots);
+            var window = await IsolatedWindowCapture.TakeAsync(target, settings, foregroundFirst: group, requiredWindows: roots,
+                clientAreaOnly: recipe.ClientAreaOnly);
             return recipe.TargetMargin is int margin
-                ? CropIsolatedReplay(window, window.Bounds, margin, CaptureGeometry.MinimumSize, settings.ScreenshotPaddingPixels, title, source)
+                ? CropIsolatedReplay(window, window.Bounds, margin, recipe.ClientAreaOnly ? 1 : CaptureGeometry.MinimumSize,
+                    settings.ScreenshotPaddingPixels, title, source, monitors, area => Take(area, settings.IncludeCursor))
                 : new(window.Image, window.Bounds, window.Metadata, title, source);
         }
 
@@ -209,14 +212,18 @@ internal static class InstantCapture
         CaptureTargetMargin.Apply(original, margin, monitors.Aggregate(Rectangle.Union), minimumSize, monitors).Bounds;
 
     internal static WindowReplayFrame CropIsolatedReplay((Bitmap Image, Rectangle Bounds, CaptureMetadata? Metadata) frame,
-        Rectangle original, int margin, int minimumSize, int padding, string? title, CaptureReplaySource source)
+        Rectangle original, int margin, int minimumSize, int padding, string? title, CaptureReplaySource source,
+        IReadOnlyList<Rectangle>? monitors = null, Func<Rectangle, Bitmap>? takeBackground = null)
     {
         using var raw = frame.Image;
         if (!frame.Bounds.Contains(original))
             throw new InvalidOperationException("再撮影する対象がウィンドウ画像の外にあります。選び直してください。");
-        Rectangle bounds = CaptureTargetMargin.Apply(original, margin, frame.Bounds, minimumSize).Bounds;
+        Rectangle bounds = monitors is null ? CaptureTargetMargin.Apply(original, margin, frame.Bounds, minimumSize).Bounds
+            : ResolveDesktopMargin(original, margin, monitors, minimumSize);
         var metadata = frame.Metadata?.WithCrop(bounds).WithPadding(padding);
-        return new(CaptureTargetMargin.CropFrame(raw, frame.Bounds, bounds, minimumSize), bounds, metadata, title, source);
+        var image = takeBackground is null ? CaptureTargetMargin.CropFrame(raw, frame.Bounds, bounds, minimumSize)
+            : CaptureTargetMargin.ComposeFrame(raw, frame.Bounds, bounds, minimumSize, takeBackground);
+        return new(image, bounds, metadata, title, source);
     }
 
     internal static async Task<string> DeliverAsync(Bitmap image, AppSettings settings, DateTimeOffset capturedAt, OutputRouter output,

@@ -185,7 +185,7 @@ internal static partial class Program
         Run("開始時のブラウザーCtrlは安定した要素だけを開始位置の画像から選ぶ", () =>
         {
             Rectangle desktop = new(0, 0, 140, 100), bounds = new(12, 4, 105, 76);
-            Rectangle control = new(22, 13, 20, 18);
+            Rectangle control = new(14, 13, 20, 18);
             CaptureWindow browser = new(bounds, "ブラウザー", 1, 1, 1, ClassName: "Chrome_WidgetWin_1");
             FrozenWindow window = new(browser, bounds, true, false);
             var targets = new FrozenCaptureTargets([window]);
@@ -204,10 +204,16 @@ internal static partial class Program
                 session.ApplyPointerInput(control.Location, CaptureModifiers.None);
                 Check(!session.SelectingControl && session.PreviewFrame is null, "Ctrlを離してもコントロールの画像が残りました。");
                 session.ApplyPointerInput(control.Location, CaptureModifiers.Ctrl);
+                typeof(SessionController).GetField("controlToggled", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                    .SetValue(session, true);
+                session.MouseWheel(control.Location, 360);
+                Rectangle expanded = Rectangle.Inflate(control, 3, 3);
+                Equal(expanded, session.ControlBounds);
+                Equal(expanded, session.DisplayPreviewFrame!.Bounds);
                 typeof(SessionController).GetMethod("ConfirmControl", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
                     .Invoke(session, [control.Location]);
                 using var result = WaitForFrozenSelection(session);
-                Equal(control, result.Selection!.Bounds);
+                Equal(expanded, result.Selection!.Bounds);
                 Equal(Color.Firebrick.ToArgb(), result.Image!.GetPixel(0, 0).ToArgb());
             }
             finally { session.Cancel(); }
@@ -234,7 +240,7 @@ internal static partial class Program
             changed.SetBrowserControls(browser, bounds, popupOverlap, popupOverlap);
             Equal(0, changed.ControlLayout(browser, [desktop])!.Entries.Length);
 
-            CaptureWindow blocker = new(new(40, 22, 10, 10), "前面", 9, 9, 9);
+            CaptureWindow blocker = new(new(control.Right - 2, 22, 10, 10), "前面", 9, 9, 9);
             var obscuredBrowser = browser with { ZOrder = 1 };
             var obscured = new FrozenCaptureTargets([new(blocker, blocker.Bounds, true, false), window with { Target = obscuredBrowser }]);
             obscured.SetBrowserControls(obscuredBrowser, bounds, layout, layout);

@@ -8,6 +8,30 @@ internal sealed partial class SessionController
     private MarginTarget? marginTarget;
     private int targetMargin, requestedTargetMargin, wheelRemainder;
     private bool targetWheelAdjusted;
+    private WindowCaptureFrame? marginPreview, marginPreviewSource;
+
+    internal WindowCaptureFrame? DisplayPreviewFrame => marginPreview ?? PreviewFrame;
+
+    private void UpdateMarginPreview()
+    {
+        var source = PreviewFrame;
+        if (source is not null && MarginSelection is Rectangle bounds && !source.Bounds.Contains(bounds))
+        {
+            if (ReferenceEquals(marginPreviewSource, source) && marginPreview?.Bounds == bounds) return;
+            ClearMarginPreview();
+            var image = CaptureTargetMargin.ComposeFrame(source.Image, source.Bounds, bounds, 1,
+                area => CaptureTargetMargin.CropBackground(Snapshot, area));
+            marginPreview = source with { Image = image, Bounds = bounds };
+            marginPreviewSource = source;
+        }
+        else ClearMarginPreview();
+    }
+
+    private void ClearMarginPreview()
+    {
+        marginPreview?.Image.Dispose();
+        marginPreview = marginPreviewSource = null;
+    }
 
     private void WatchGuideBounds(UI.SelectionGuideForm form)
     {
@@ -114,7 +138,7 @@ internal sealed partial class SessionController
     {
         targetMargin = marginTarget is { Original.IsEmpty: false } target
             ? CaptureTargetMargin.Apply(target.Original, requestedTargetMargin, target.Source,
-                target.MinimumSize, target.Isolated ? null : SelectionMonitors).Margin
+                target.MinimumSize, target.Isolated ? Snapshot.Monitors : SelectionMonitors).Margin
             : 0;
     }
 
@@ -126,11 +150,11 @@ internal sealed partial class SessionController
             if (controlCandidate is not { } control) return null;
             bool isolated = UsesControlPreview || UsesWindowSource;
             if (isolated && !ControlPreviewReady) return null;
-            return new(control.Window.Handle, control.Bounds, isolated ? PreviewFrame!.Bounds : Snapshot.Bounds,
+            return new(control.Window.Handle, control.Bounds, Snapshot.Bounds,
                 1, isolated, true, control.Identity);
         }
 
-        if (SelectingDesktop || HasWindowDrag || TwoPointSelection || UsesClientWindowArea
+        if (SelectingDesktop || HasWindowDrag || TwoPointSelection || UsesClientWindowArea && !UsesWindowSource
             || pendingLeftClick is CaptureSingleClickAction.Desktop or CaptureSingleClickAction.Control or CaptureSingleClickAction.None
             || Mode is not (CaptureMode.Window or CaptureMode.Rectangle or CaptureMode.Freeform)
             || gesture.IsPressed && gesture.HasDragged) return null;
@@ -142,7 +166,7 @@ internal sealed partial class SessionController
         {
             if (window is null || windowPreview is not { Windows.Count: 1 } preview || preview.Target != window
                 || PreviewFrame is not { } frame || !CaptureGeometry.IsUsable(frame.Bounds)) return null;
-            return new(window.Handle, frame.Bounds, frame.Bounds, CaptureGeometry.MinimumSize, true, false);
+            return new(window.Handle, frame.Bounds, Snapshot.Bounds, UsesClientWindowArea ? 1 : CaptureGeometry.MinimumSize, true, false);
         }
 
         Rectangle source = selectionBounds ?? Snapshot.Bounds;

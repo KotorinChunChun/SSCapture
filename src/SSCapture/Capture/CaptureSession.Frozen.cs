@@ -83,7 +83,13 @@ internal sealed partial class SessionController
             return selection;
         }
         if (selection.ControlSource is { } control)
-            return frozen?.CanRead(control.Window, selection.Bounds, isolated ? Snapshot.Monitors : SelectionMonitors) == true ? selection : null;
+        {
+            var monitors = isolated ? Snapshot.Monitors : SelectionMonitors;
+            Rectangle targetArea = control.TargetMargin is int margin && margin > 0
+                ? Rectangle.Inflate(selection.Bounds, -margin, -margin) : selection.Bounds;
+            return frozen?.CanRead(control.Window, targetArea, monitors) == true
+                && CaptureGeometry.IsFullyCovered(selection.Bounds, monitors) ? selection : null;
+        }
         if (!isolated && !clientOnly) return selection;
         if (target is null) return null;
 

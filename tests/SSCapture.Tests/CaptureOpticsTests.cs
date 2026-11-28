@@ -427,6 +427,14 @@ internal static partial class Program
                 Equal(Color.Lime.ToArgb(), cropped.GetPixel(0, 0).ToArgb());
                 Equal(Color.Blue.ToArgb(), cropped.GetPixel(cropped.Width - 1, cropped.Height - 1).ToArgb());
             }
+            Rectangle monitor = Rectangle.Inflate(frameBounds, 2, 2);
+            var expandedSource = new CaptureReplaySource.Windows([window], true, false, true) { TargetMargin = 5 };
+            var replayExpanded = InstantCapture.CropIsolatedReplay((SolidCaptureImage(frameBounds.Size, Color.Lime), frameBounds, metadata),
+                frameBounds, 5, 2, 0, window.Title, expandedSource, [monitor], bounds => SolidCaptureImage(bounds.Size, Color.Blue));
+            using var combined = replayExpanded.Image;
+            Equal(monitor, replayExpanded.Bounds);
+            Equal(Color.Blue.ToArgb(), combined.GetPixel(0, 0).ToArgb());
+            Equal(Color.Lime.ToArgb(), combined.GetPixel(2, 2).ToArgb());
         });
     }
 
@@ -636,10 +644,11 @@ internal static partial class Program
             }
             finally { control.Cancel(); }
             var window = new SessionController(new CaptureOptions(CaptureMode.Window, CaptureIntent.Screenshot,
-                OutputDestination.Clipboard) { SelectionOnly = true, RestartState = new(false, true, CaptureAspectRatio.Free, null) },
+                OutputDestination.Clipboard) { RestartState = new(false, true, CaptureAspectRatio.Free, null) },
                 NewSnapshot(), [basis], findWindow: _ => target);
             var preview = new WindowCapturePreview(target, false, [target]);
             var frame = new Bitmap(basis.Width, basis.Height);
+            window.Snapshot.Image.SetPixel(basis.X - 8, basis.Y - 8, Color.Magenta);
             frame.SetPixel(1, 1, Color.Lime);
             typeof(WindowCapturePreview).GetField("frame", OpticsPrivate)!.SetValue(preview,
                 Task.FromResult(new WindowCaptureFrame(frame, basis, DateTimeOffset.Now)));
@@ -648,13 +657,28 @@ internal static partial class Program
             {
                 window.MouseWheel(point, 960);
                 Equal(basis, window.SelectionBasis);
-                Equal(basis, window.DisplaySelection);
-                window.MouseWheel(point, -120);
+                var expanded = Rectangle.Inflate(basis, 8, 8);
+                Equal(expanded, window.DisplaySelection);
+                Equal(expanded, window.DisplayPreviewFrame!.Bounds);
+                Equal(Color.Magenta.ToArgb(), window.DisplayPreviewFrame.Image.GetPixel(0, 0).ToArgb());
+                Equal(Color.Lime.ToArgb(), window.DisplayPreviewFrame.Image.GetPixel(9, 9).ToArgb());
+                window.MouseWheel(point, -1080);
                 Rectangle expected = Rectangle.Inflate(basis, -1, -1);
                 Equal(basis, window.SelectionBasis);
                 Equal(expected, window.MagnifierSelection);
                 using Bitmap cropped = CaptureTargetMargin.CropFrame(frame, basis, expected, CaptureGeometry.MinimumSize);
                 Equal(Color.Lime.ToArgb(), cropped.GetPixel(0, 0).ToArgb());
+                window.MouseWheel(point, 1080);
+                using Bitmap displayed = (Bitmap)window.DisplayPreviewFrame!.Image.Clone();
+                SetOpticsField(window, "pressedButton", MouseButtons.Left);
+                OpticsGesture(window).Begin(point, new(4, 4));
+                window.MouseUp(MouseButtons.Left, point, Keys.None);
+                using var outcome = window.Completion.GetAwaiter().GetResult();
+                Equal(expanded, outcome.Selection!.Bounds);
+                Equal<int?>(8, ((CaptureReplaySource.Windows)outcome.Selection.ReplaySource!).TargetMargin);
+                for (int y = 0; y < displayed.Height; y++)
+                for (int x = 0; x < displayed.Width; x++)
+                    Equal(displayed.GetPixel(x, y).ToArgb(), outcome.Image!.GetPixel(x, y).ToArgb());
             }
             finally { window.Cancel(); }
         });
