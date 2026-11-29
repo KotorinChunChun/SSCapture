@@ -7,10 +7,17 @@ internal sealed class ExternalApplicationsEditor : UserControl
     private readonly List<ExternalApplication> applications;
     private const int VisibleRows = 6;
     private readonly DataGridView list;
+    private readonly TableLayoutPanel root;
     private readonly Button defaultButton, duplicate, delete;
     private readonly TextBox appName;
     private readonly Label pathLabel, argumentLabel;
     private readonly NumericUpDown webDelay;
+    private readonly CheckBox webAutoPaste;
+    private readonly TextBox webPasteTarget;
+    private readonly RowStyle webOptionsRow;
+    private readonly Label webOptionsLabel;
+    private readonly Panel webOptions;
+    private string? installedWebAppId;
     internal TextBox Executable { get; }
     internal TextBox Arguments { get; }
     private readonly Label status = null!;
@@ -36,7 +43,8 @@ internal sealed class ExternalApplicationsEditor : UserControl
 
     internal ExternalApplicationsEditor(CaptureIntent intent, ExternalApplication[] apps, string selectedId, string legacyPath,
         string legacyArgs, IReadOnlyList<EditorPreset> examples, Func<(IReadOnlyList<CapturePreset> Presets, string NotificationId)> readUsage,
-        Func<ExternalApplication[], string, string?>? saveApplications = null)
+        Func<ExternalApplication[], string, string?>? saveApplications = null,
+        Func<IReadOnlyList<InstalledWebApp>>? readInstalledWebApps = null)
     {
         string prefix = intent == CaptureIntent.Screenshot ? "Image" : "Video";
         Name = prefix + "ApplicationsEditor"; Dock = DockStyle.Fill;
@@ -49,11 +57,13 @@ internal sealed class ExternalApplicationsEditor : UserControl
             var legacy = new ExternalApplication { Name = Path.GetFileNameWithoutExtension(legacyPath), Executable = legacyPath, Arguments = legacyArgs };
             applications.Add(legacy); selectedId = legacy.Id;
         }
-        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 7 };
+        root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 8 };
         root.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 0));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, SettingsEditorActions.Height));
         for (int row = 0; row < 3; row++) root.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
+        webOptionsRow = new RowStyle(SizeType.Absolute, 0);
+        root.RowStyles.Add(webOptionsRow);
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, SettingsEditorActions.Height)); root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         Controls.Add(root);
         list = new DataGridView
@@ -86,6 +96,16 @@ internal sealed class ExternalApplicationsEditor : UserControl
         argumentInputs.Controls.Add(webDelay);
         argumentLabel = Add("引数", argumentInputs, 4);
         argumentTips.SetToolTip(webDelay, "画像をクリップボードへコピーしてからURLを開くまでの秒数です。初期値は0秒です。");
+        webOptions = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty };
+        webAutoPaste = new CheckBox { Name = prefix + "WebAutoPaste", Text = "自動で貼り付ける", AutoSize = true, Dock = DockStyle.Left };
+        webPasteTarget = new TextBox { Name = prefix + "WebPasteControlName", AccessibleName = "貼り付け先の入力欄",
+            PlaceholderText = "入力欄の名前またはID", MaxLength = 120, Dock = DockStyle.Fill, Enabled = false };
+        webOptions.Controls.Add(webPasteTarget);
+        webOptions.Controls.Add(webAutoPaste);
+        webOptionsLabel = new Label { Text = "貼り付け方法", AutoSize = true, Anchor = AnchorStyles.Left };
+        webAutoPaste.CheckedChanged += (_, _) => webPasteTarget.Enabled = webAutoPaste.Checked;
+        argumentTips.SetToolTip(webAutoPaste, "登録URLとフォーカスを確認してからCtrl＋Vだけを実行します。チャット等への送信操作は行いません。");
+        argumentTips.SetToolTip(webPasteTarget, "現在フォーカスしている入力欄のアクセシビリティ名またはIDを指定します。空欄ではWeb文書そのものにフォーカスがあるときだけ貼り付けます。");
         var newButton = SettingsForm.MakeButton("追加 ▼", prefix + "EditorNew");
         newButton.ContextMenuStrip = newMenu;
         foreach (var preset in examples)
@@ -104,6 +124,38 @@ internal sealed class ExternalApplicationsEditor : UserControl
                 status.Text = "新規入力です。［保存］で登録します。";
             };
             newMenu.Items.Add(item);
+        }
+        if (intent == CaptureIntent.Screenshot)
+        {
+            var installedMenu = new ToolStripMenuItem("インストール済みPWA") { Name = "InstalledWebApps" };
+            installedMenu.DropDownItems.Add("検索中…");
+            installedMenu.DropDownOpening += (_, _) =>
+            {
+                foreach (ToolStripItem entry in installedMenu.DropDownItems.Cast<ToolStripItem>().ToArray())
+                {
+                    installedMenu.DropDownItems.Remove(entry);
+                    entry.Dispose();
+                }
+                try
+                {
+                    foreach (var app in (readInstalledWebApps ?? InstalledWebApps.Read)())
+                    {
+                        var item = new ToolStripMenuItem(app.Name) { ToolTipText = app.Id };
+                        item.Click += (_, _) =>
+                        {
+                            list.ClearSelection();
+                            SetLaunch(ExternalApplicationLaunch.InstalledWebApp, "", EditorArguments.Default, pwaId: app.Id);
+                            appName.Text = PresetSettings.UniqueName(app.Name, applications.Select(existing => existing.Name));
+                            status.Text = "新規入力です。［保存］で登録します。";
+                        };
+                        installedMenu.DropDownItems.Add(item);
+                    }
+                    if (installedMenu.DropDownItems.Count == 0)
+                        installedMenu.DropDownItems.Add(new ToolStripMenuItem("インストール済みPWAがありません") { Enabled = false });
+                }
+                catch (IOException ex) { installedMenu.DropDownItems.Add(new ToolStripMenuItem(ex.Message) { Enabled = false }); }
+            };
+            newMenu.Items.Add(installedMenu);
         }
         newMenu.Opening += (_, _) =>
         {
@@ -128,11 +180,11 @@ internal sealed class ExternalApplicationsEditor : UserControl
         var store = SettingsEditorActions.CreateButton("保存", prefix + "EditorStore", () => Edit(Store), ButtonRole.Primary);
         delete = SettingsEditorActions.CreateButton("削除", prefix + "EditorDelete", () => Edit(Delete), ButtonRole.Danger);
         var buttons = SettingsEditorActions.CreateRow(prefix + "EditorActions", newButton, duplicate, store, delete);
-        root.Controls.Add(buttons, 0, 5);
+        root.Controls.Add(buttons, 0, 6);
         root.SetColumnSpan(buttons, 2);
         status = new Label { Name = prefix + "EditorStatus", Dock = DockStyle.Fill };
         argumentTips.SetToolTip(Arguments, EditorArguments.Help);
-        root.Controls.Add(status, 0, 6); root.SetColumnSpan(status, 2);
+        root.Controls.Add(status, 0, 7); root.SetColumnSpan(status, 2);
         list.SelectionChanged += (_, _) =>
         {
             if (refreshing) return;
@@ -164,7 +216,13 @@ internal sealed class ExternalApplicationsEditor : UserControl
     }
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { newMenu.Dispose(); argumentTips.Dispose(); }
+        if (disposing)
+        {
+            newMenu.Dispose();
+            argumentTips.Dispose();
+            if (webOptions.Parent is null) webOptions.Dispose();
+            if (webOptionsLabel.Parent is null) webOptionsLabel.Dispose();
+        }
         base.Dispose(disposing);
     }
     internal void LoadRestoredApplications(ExternalApplication[] restored, string selectedId)
@@ -236,7 +294,8 @@ internal sealed class ExternalApplicationsEditor : UserControl
         UpdateSelectionActions(app);
         if (app is null) return;
         appName.Text = app.Name;
-        SetLaunch(app.Launch, app.WebUrl ?? app.Executable, app.Arguments, app.WebDelaySeconds);
+        SetLaunch(app.Launch, app.WebUrl ?? app.Executable, app.Arguments, app.WebDelaySeconds,
+            app.WebAutoPaste, app.WebPasteControlName, app.InstalledWebAppId);
     }
 
     private void UpdateSelectionActions(ExternalApplication? app)
@@ -261,20 +320,36 @@ internal sealed class ExternalApplicationsEditor : UserControl
         UpdateEditingApplication();
         return true;
     }
-    private void SetLaunch(ExternalApplicationLaunch kind, string path, string arguments, int delaySeconds = 0)
+    private void SetLaunch(ExternalApplicationLaunch kind, string path, string arguments, int delaySeconds = 0,
+        bool autoPaste = false, string? pasteTarget = null, string? pwaId = null)
     {
         launch = kind;
-        bool web = kind == ExternalApplicationLaunch.Web;
+        installedWebAppId = pwaId;
+        bool web = kind is ExternalApplicationLaunch.Web or ExternalApplicationLaunch.InstalledWebApp;
         Executable.Text = path; Arguments.Text = arguments;
         Executable.ReadOnly = kind == ExternalApplicationLaunch.SnippingToolPng;
         Arguments.ReadOnly = kind != ExternalApplicationLaunch.Executable;
         Executable.PlaceholderText = Executable.ReadOnly ? "WindowsのPNG関連付け" : "";
-        pathLabel.Text = web ? "URL" : "実行ファイル";
+        pathLabel.Text = pwaId is not null ? "貼り付け先URL" : web ? "URL" : "実行ファイル";
         argumentLabel.Text = web ? "起動待ち時間（秒）" : "引数";
         Arguments.Visible = !web;
         webDelay.Visible = web;
         webDelay.Value = delaySeconds;
-        argumentTips.SetToolTip(Executable, web ? "画像コピー後にブラウザーで開くURLです。WebアプリでCtrl＋Vを押して貼り付けます。" : "");
+        webOptionsRow.Height = web ? 38 : 0;
+        if (web && webOptions.Parent is null)
+        {
+            root.Controls.Add(webOptionsLabel, 0, 5);
+            root.Controls.Add(webOptions, 1, 5);
+        }
+        else if (!web && webOptions.Parent is not null)
+        {
+            root.Controls.Remove(webOptionsLabel);
+            root.Controls.Remove(webOptions);
+        }
+        webAutoPaste.Checked = autoPaste;
+        webPasteTarget.Text = pasteTarget ?? "";
+        argumentTips.SetToolTip(Executable, pwaId is not null ? "自動貼り付け時に照合する、PWA内の正確なページURLです。手動貼り付けでは空欄でも起動できます。" :
+            web ? "画像コピー後にブラウザーで開くURLです。" : "");
     }
     private void Edit(Action update)
     {
@@ -285,11 +360,13 @@ internal sealed class ExternalApplicationsEditor : UserControl
     private void Store()
     {
         var prior = EditingApplication;
-        bool web = launch == ExternalApplicationLaunch.Web;
+        bool web = launch is ExternalApplicationLaunch.Web or ExternalApplicationLaunch.InstalledWebApp;
         var app = new ExternalApplication { Id = prior?.Id ?? Guid.NewGuid().ToString("N"), Name = appName.Text.Trim(), BuiltInKey = prior?.BuiltInKey,
             Launch = launch, Executable = web ? "" : Environment.ExpandEnvironmentVariables(Executable.Text.Trim().Trim('"')),
-            Arguments = web ? EditorArguments.Default : Arguments.Text, WebUrl = web ? Executable.Text.Trim() : null,
-            WebDelaySeconds = web ? (int)webDelay.Value : 0 };
+            Arguments = web ? EditorArguments.Default : Arguments.Text, WebUrl = web && Executable.Text.Trim() is { Length: > 0 } url ? url : null,
+            WebDelaySeconds = web ? (int)webDelay.Value : 0, WebAutoPaste = web && webAutoPaste.Checked,
+            WebPasteControlName = web && webPasteTarget.Text.Trim() is { Length: > 0 } target ? target : null,
+            InstalledWebAppId = installedWebAppId };
         var next = applications.ToList();
         int index = next.FindIndex(candidate => candidate.Id == app.Id);
         if (index < 0) next.Add(app);

@@ -96,8 +96,8 @@ internal static class SettingsTransfer
             bool available = executable ? IsEditorAvailable(app.Executable) : new ExternalEditor().CanOpen(app);
             preview.AppendLine($"外部アプリ「{app.Name}」 [{(available ? "確認済み" : "未確認・外部アプリで再指定")}]");
             if (executable) preview.AppendLine($"  実行先  {app.Executable}").AppendLine($"  引数  {app.Arguments}");
-            else if (app.Launch == ExternalApplicationLaunch.Web)
-                preview.AppendLine($"  起動方法  ブラウザー（画像をコピー後、{app.WebDelaySeconds}秒待機）");
+            else if (app.UsesWebClipboard)
+                preview.AppendLine($"  起動方法  {(app.InstalledWebAppId is null ? "ブラウザー" : "インストール済みPWA")}（画像をコピー後、{app.WebDelaySeconds}秒待機）");
             else preview.AppendLine("  起動方法  PNGの関連付け");
         }
 

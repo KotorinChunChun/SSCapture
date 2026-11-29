@@ -104,6 +104,8 @@ internal sealed partial class KeyboardHook : IDisposable
             bool isUp = kind is 0x0101 or 0x0105;
             if (isDown || isUp)
             {
+                if ((Marshal.ReadInt32(data, 8) & 0x10) != 0 && (nuint)Marshal.ReadIntPtr(data, 16) == WebPasteInput.InputMarker)
+                    return CallNextHookEx(hook, code, message, data);
                 int virtualKey = Marshal.ReadInt32(data);
                 // A lock/unlock or an earlier hook may hide modifier releases. The
                 // current event is a target key, so prior modifier state is valid.

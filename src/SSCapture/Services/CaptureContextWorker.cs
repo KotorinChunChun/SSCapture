@@ -30,6 +30,11 @@ internal static partial class CaptureContextWorker
                     while ((line = Console.ReadLine()) is not null && line.Length < 1024)
                     {
                         ContextRequest request = JsonSerializer.Deserialize<ContextRequest>(line)!;
+                        if (request.ReadWebPasteFocus)
+                        {
+                            Console.WriteLine(JsonSerializer.Serialize(ReadWebPasteFocus(automation), JsonLineOptions));
+                            continue;
+                        }
                         if (request.Control is ControlLookup lookup)
                         {
                             string response = request.ReadControlLayout
@@ -160,7 +165,7 @@ internal static partial class CaptureContextWorker
 }
 
 internal sealed record ContextRequest(PixelPoint? Point, int ParentProcessId, ControlLookup? Control = null,
-    bool ReadControlLayout = false, bool FrozenControlLayout = false);
+    bool ReadControlLayout = false, bool FrozenControlLayout = false, bool ReadWebPasteFocus = false);
 
 internal sealed class CaptureContextClient(Func<ProcessStartInfo>? startFactory = null, int? originatingProcessId = null) : IDisposable
 {
@@ -178,6 +183,12 @@ internal sealed class CaptureContextClient(Func<ProcessStartInfo>? startFactory 
     internal async Task<ControlHit?> FindControlAsync(ControlLookup lookup)
     {
         var response = await RequestAsync<ControlHit>(new(default, originatingProcessId ?? Environment.ProcessId, lookup), 250);
+        return response.Value;
+    }
+
+    internal async Task<WebPasteFocus?> ObserveWebPasteFocusAsync()
+    {
+        var response = await RequestAsync<WebPasteFocus>(new(null, originatingProcessId ?? Environment.ProcessId, ReadWebPasteFocus: true), 650);
         return response.Value;
     }
 

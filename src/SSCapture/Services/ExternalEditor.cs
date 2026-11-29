@@ -8,13 +8,15 @@ namespace SSCapture.Services;
 
 internal sealed class ExternalEditor(Action<ProcessStartInfo>? start = null,
     Func<ExternalApplicationLaunch, string?>? findAssociation = null, Action<string, string>? openAssociated = null,
-    Func<Bitmap, Task>? copyImage = null, Func<TimeSpan, Task>? delay = null)
+    Func<Bitmap, Task>? copyImage = null, Func<TimeSpan, Task>? delay = null,
+    Func<IReadOnlyList<InstalledWebApp>>? installedWebApps = null,
+    Func<ExternalApplication, uint, long, Func<bool>?, Task<bool>>? paste = null)
 {
     internal bool CanOpen(ExternalApplication app)
     {
         try
         {
-            if (app.Launch == ExternalApplicationLaunch.Web) app.Validate();
+            if (app.UsesWebClipboard) app.Validate();
             else _ = Resolve(app);
             return true;
         }
@@ -25,21 +27,30 @@ internal sealed class ExternalEditor(Action<ProcessStartInfo>? start = null,
         Func<bool>? canOpen = null)
     {
         app.Validate();
-        if (app.Launch != ExternalApplicationLaunch.Web) throw new ArgumentException("Webアプリを指定してください。");
-        Uri uri = app.GetWebUri();
+        if (!app.UsesWebClipboard) throw new ArgumentException("Webアプリを指定してください。");
+        ProcessStartInfo info = app.InstalledWebAppId is { } installed
+            ? InstalledWebApps.StartInfo(installed, (installedWebApps ?? InstalledWebApps.Read)())
+            : new(app.GetWebUri().AbsoluteUri) { UseShellExecute = true };
         try { await (copy ?? copyImage ?? ClipboardWriter.CopyAsync)(image); }
         catch (Exception ex) when (ex is not OutOfMemoryException and not AccessViolationException)
         {
             throw new IOException("Webアプリへ渡す画像をクリップボードにコピーできませんでした。", ex);
         }
+        uint sequence = app.WebAutoPaste ? WebPasteInput.ClipboardSequence() : 0;
+        var foreground = app.WebAutoPaste ? WebPasteInput.ReadForeground() : null;
         if (app.WebDelaySeconds != 0)
             await (delay ?? Task.Delay)(TimeSpan.FromSeconds(app.WebDelaySeconds));
         if (canOpen?.Invoke() == false) return;
         try
         {
-            var info = new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true };
+            bool focusUnchanged = !app.WebAutoPaste || foreground == WebPasteInput.ReadForeground();
             if (start is not null) start(info);
             else using (Process.Start(info)) { }
+            if (app.WebAutoPaste && (!focusUnchanged ||
+                !await (paste ?? WebPaste.TryPasteAsync)(app, sequence, foreground?.Window ?? 0, canOpen)))
+                throw new IOException(sequence != 0 && WebPasteInput.ClipboardSequence() == sequence
+                    ? "自動で貼り付けられませんでした。開いたWebアプリで Ctrl＋V を押してください。"
+                    : "自動貼り付けを中止しました。撮影画像をもう一度コピーして貼り付けてください。");
         }
         catch (Win32Exception ex) { throw new IOException($"{app.Name} をブラウザーで開けません。", ex); }
     }
@@ -47,7 +58,7 @@ internal sealed class ExternalEditor(Action<ProcessStartInfo>? start = null,
     internal Action<string> Resolve(ExternalApplication? app)
     {
         if (app is null) throw new ArgumentException("設定画面で外部アプリを指定してください。");
-        if (app.Launch == ExternalApplicationLaunch.Web)
+        if (app.UsesWebClipboard)
             throw new ArgumentException("Webアプリにはクリップボード経由で画像を渡してください。");
         Action<string> open;
         if (app.Launch == ExternalApplicationLaunch.Executable)

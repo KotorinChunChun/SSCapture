@@ -144,7 +144,7 @@ internal sealed partial class OutputRouter(string workRoot, Func<Bitmap, Task>? 
             saveSettings: saved => Task.Run(() => CaptureSettingsSidecar.Write(
                 CaptureIntent.Screenshot, captureTime, destination, settings, imageBounds, outputBounds, owned.Size,
                 crop, capturePolygon, replaySource, naming.Plan.Pattern, ocrSeparator, effectiveOpenFolder, saved)),
-            openWeb: settings.EditorFor(CaptureIntent.Screenshot) is { Launch: ExternalApplicationLaunch.Web } web
+            openWeb: settings.EditorFor(CaptureIntent.Screenshot) is { UsesWebClipboard: true } web
                 ? () => editor.OpenWebAsync(web, owned, copyImage) : null);
         return await ExecuteRetryJobAsync(retry);
     }

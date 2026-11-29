@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace SSCapture.Services;
 
 // 値2は旧版で廃止した起動方式。設定移行用に空けておく。
-internal enum ExternalApplicationLaunch { Executable, SnippingToolPng, Web = 3 }
+internal enum ExternalApplicationLaunch { Executable, SnippingToolPng, Web = 3, InstalledWebApp }
 
 internal sealed record ExternalApplication
 {
@@ -18,20 +18,36 @@ internal sealed record ExternalApplication
     public string? WebUrl { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int WebDelaySeconds { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool WebAutoPaste { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? WebPasteControlName { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? InstalledWebAppId { get; init; }
+    internal bool UsesWebClipboard => Launch is ExternalApplicationLaunch.Web or ExternalApplicationLaunch.InstalledWebApp;
     public override string ToString() => Name;
     internal void Validate()
     {
         if (string.IsNullOrWhiteSpace(Id) || string.IsNullOrWhiteSpace(Name) || Name.Length > 80)
             throw new ArgumentException("外部アプリ名は1～80文字で指定してください。");
         if (!Enum.IsDefined(Launch)) throw new ArgumentException("外部アプリの起動方式が正しくありません。");
-        if (Launch == ExternalApplicationLaunch.Web)
+        if (UsesWebClipboard)
         {
             if (Executable != "" || Arguments != EditorArguments.Default || WebDelaySeconds is < 0 or > 60)
                 throw new ArgumentException("WebアプリはURLと0～60秒の起動待ち時間を指定してください。");
-            _ = GetWebUri();
+            if (Launch == ExternalApplicationLaunch.InstalledWebApp)
+            {
+                if (!InstalledWebApps.IsAppId(InstalledWebAppId))
+                    throw new ArgumentException("インストール済みPWAの一覧から選んでください。");
+            }
+            else if (InstalledWebAppId is not null)
+                throw new ArgumentException("通常のWebアプリにはPWAのIDを指定できません。");
+            if (Launch == ExternalApplicationLaunch.Web || WebAutoPaste || WebUrl is not null) _ = GetWebUri();
+            if (WebPasteControlName is { Length: > 120 } || WebPasteControlName?.Any(char.IsControl) == true)
+                throw new ArgumentException("貼り付け先の名前は120文字以内で指定してください。");
             return;
         }
-        if (WebUrl is not null || WebDelaySeconds != 0)
+        if (WebUrl is not null || WebDelaySeconds != 0 || WebAutoPaste || WebPasteControlName is not null || InstalledWebAppId is not null)
             throw new ArgumentException("URLと起動待ち時間はWebアプリ専用です。");
         if (Launch != ExternalApplicationLaunch.Executable)
         {

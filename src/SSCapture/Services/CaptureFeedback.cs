@@ -367,7 +367,7 @@ internal sealed class CaptureFeedback : IDisposable
         TemporaryHandoff? temporary = null;
         try
         {
-            if (app.Launch == ExternalApplicationLaunch.Web)
+            if (app.UsesWebClipboard)
             {
                 using var bitmap = image?.CloneImage() ?? new Bitmap(RequireSavedFile(savedPath));
                 await editor.OpenWebAsync(app, bitmap, canOpen: () => !disposed);

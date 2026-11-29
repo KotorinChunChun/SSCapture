@@ -7,6 +7,7 @@ internal static partial class Program
 {
     private static void ExternalApplicationTests()
     {
+        WebPasteTests();
         Run("Webアプリは画像専用でURLと待ち時間を登録できる", () =>
         {
             using var ui = new ExternalApplicationsEditor(CaptureIntent.Screenshot, [], "", "", EditorArguments.Default,

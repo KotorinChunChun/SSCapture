@@ -78,7 +78,7 @@ internal sealed partial class TrayApplicationContext
         var entry = history.Find(id) ?? throw new InvalidOperationException("この画像は履歴から削除されています。");
         if (entry.SavedPath is string saved && File.Exists(saved))
         {
-            bool web = application.Launch == ExternalApplicationLaunch.Web;
+            bool web = application.UsesWebClipboard;
             try
             {
                 var editor = new ExternalEditor();
