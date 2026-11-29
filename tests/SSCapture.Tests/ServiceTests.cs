@@ -219,8 +219,8 @@ internal static partial class Program
             Equal<HotkeyBinding?>(null, HotkeyBinding.Parse("  "));
             Equal<HotkeyBinding?>(null, HotkeyBinding.Parse(null));
             HotkeyAssignment[] defaults = HotkeyBinding.ReadAssignments(new AppSettings());
-            Equal(13, defaults.Length);
-            Equal(12, defaults.Count(item => item.Intent == CaptureIntent.Screenshot));
+            Equal(3, defaults.Length);
+            Equal(2, defaults.Count(item => item.Intent == CaptureIntent.Screenshot));
             Equal(1, defaults.Count(item => item.Intent == CaptureIntent.Recording));
         });
         Run("不正キー・Escape・修飾単独・重複修飾を拒否", () =>
@@ -349,7 +349,10 @@ internal static partial class Program
         {
             string path = Path.Combine(directory, "設定", "settings.json");
             var store = new SettingsStore(path);
-            SettingsEqual(new AppSettings(), store.Load(out string? initialWarning));
+            var initial = store.Load(out string? initialWarning);
+            Equal(CaptureMode.Rectangle, initial.DefaultMode);
+            Equal(OutputDestination.Clipboard, initial.DefaultDestination);
+            Check(!File.Exists(path), "初期値を読み込んだだけで設定ファイルを作成した");
             Equal<string?>(null, initialWarning);
             var settings = new AppSettings { SaveDirectory = Path.Combine(directory, "撮影画像"), DefaultMode = CaptureMode.Freeform, FreezeFrame = false,
                 ScreenshotShortcut1 = "Ctrl+Alt+F8", ScreenshotShortcut2 = "Shift+Insert", RecordingShortcut1 = "Win+R", RecordingShortcut2 = "Alt+PrintScreen" };

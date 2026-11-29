@@ -17,7 +17,7 @@ internal sealed record AppSettings
     public string ScreenshotShortcut2 { get; init; } = "";
     public string RecordingShortcut1 { get; init; } = "Win+Shift+R";
     public string RecordingShortcut2 { get; init; } = "";
-    public string[] InstantShortcuts { get; init; } = Enumerable.Range(1, 10).Select(n => $"Win+Shift+{n % 10}").ToArray();
+    public string[] InstantShortcuts { get; init; } = Enumerable.Repeat("", 10).ToArray();
     internal const string LastRegionKeyId = "$last";
     internal const string LastRecipeKeyId = "$last-recipe";
     internal const string DefaultLastRecipeShortcut = "Win+Ctrl+Shift+S";
@@ -63,7 +63,7 @@ internal sealed record AppSettings
     public bool ShowSelectionGuide { get; init; } = true;
     public SelectionGuideDisplay SelectionGuideDisplay { get; init; }
     public bool ShowPointerGuide { get; init; } = true;
-    public bool ShowCrosshairGuide { get; init; }
+    public bool ShowCrosshairGuide { get; init; } = true;
     public bool ShowMagnifier { get; init; }
     public int MagnifierDotCount { get; init; } = Capture.CaptureMagnifier.DefaultDotCount;
     public int MagnifierZoom { get; init; } = Capture.CaptureMagnifier.DefaultZoom;

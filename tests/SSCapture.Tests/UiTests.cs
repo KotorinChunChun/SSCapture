@@ -13,8 +13,10 @@ internal static partial class Program
         Run("基本は指定の順序・項目名・ツールチップで、グリッド間隔とガイドを個別に保存する", () =>
         {
             AppSettings? saved = null;
+            int openedSettingsFolders = 0;
             using var form = new SettingsForm(new AppSettings { ShowSelectionGuide = true, ShowPointerGuide = true },
-                settings => { saved = settings; return null; }, _ => { }, () => []);
+                settings => { saved = settings; return null; }, _ => { }, () => [],
+                openSettingsDirectory: () => { openedSettingsFolders++; });
             form.Size = form.MinimumSize;
             _ = form.Handle;
             foreach (var control in Descendants(form)) _ = control.Handle;
@@ -46,7 +48,7 @@ internal static partial class Program
             var screenGuide = Box("ShowSelectionGuide");
             var pointerGuide = Box("ShowPointerGuide");
             var crosshair = Box("ShowCrosshairGuide");
-            Check(!crosshair.Checked, "全画面ガイド線が初期ON");
+            Check(crosshair.Checked, "全画面ガイド線が初期OFF");
             var magnifier = Box("ShowMagnifier");
             var dots = (ComboBox)form.Controls.Find("MagnifierDotCount", true).Single();
             var zoom = (NumericUpDown)form.Controls.Find("MagnifierZoom", true).Single();
@@ -79,6 +81,25 @@ internal static partial class Program
             using var tooltip = new ToolTip();
             SettingsHelp.Apply(form, tooltip);
             string Tip(Control control) => tooltip.GetToolTip(control) ?? "";
+            var startup = form.Controls.Find("StartupSettings", true).Single();
+            var startupCheckBox = Box("StartWithWindows");
+            Equal(Tip(startupCheckBox), Tip(basic.GetControlFromPosition(0, basic.GetRow(startup))!));
+            Check(Tip(startupCheckBox).Contains("初期設定はOFF", StringComparison.Ordinal) &&
+                string.IsNullOrEmpty(Tip(startup)) &&
+                Descendants(startup).Where(control => control != startupCheckBox).All(control => string.IsNullOrEmpty(Tip(control))),
+                "自動起動のツールチップが親画面や状態表示と重複している");
+            var importButton = form.Controls.Find("ImportSettings", true).Single();
+            var settingsFolderButton = (Button)form.Controls.Find("OpenSettingsFolder", true).Single();
+            Check(importButton.Parent == settingsFolderButton.Parent &&
+                importButton.Parent!.Controls.GetChildIndex(importButton) + 1 ==
+                importButton.Parent.Controls.GetChildIndex(settingsFolderButton) &&
+                settingsFolderButton.Enabled &&
+                settingsFolderButton.Parent!.ClientRectangle.Contains(settingsFolderButton.Bounds),
+                "設定フォルダのボタンがインポートの直後に収まっていない");
+            RecordingClick(settingsFolderButton);
+            Equal(1, openedSettingsFolders);
+            var resetButton = form.Controls.Find("ResetAllSettings", true).Single();
+            Check(resetButton.Parent!.ClientRectangle.Contains(resetButton.Bounds), "初期化ボタンが収まらない");
             Check(Tip(dots).Contains("20×20ドット", StringComparison.Ordinal) && Tip(zoom).Contains("既定は4倍", StringComparison.Ordinal),
                 "拡大鏡の初期値がツールチップにない");
             Check(Tip(Box("RunAsAdministrator")).Contains("管理者権限で動いているアプリを操作中にも撮影ショートカット", StringComparison.Ordinal),
@@ -88,10 +109,10 @@ internal static partial class Program
             Check(Tip(step).Contains("10px単位", StringComparison.Ordinal) && Tip(distance).Contains("端・角", StringComparison.Ordinal),
                 "グリッド間隔またはウィンドウスナップ距離の説明がない");
             screenGuide.Checked = false;
-            crosshair.Checked = true;
+            crosshair.Checked = false;
             step.Value = 10;
             ApplySettingsPage(form, "基本");
-            Check(saved is { ShowSelectionGuide: false, ShowPointerGuide: true, ShowCrosshairGuide: true, Grid20: false, GridStepPixels: 10,
+            Check(saved is { ShowSelectionGuide: false, ShowPointerGuide: true, ShowCrosshairGuide: false, Grid20: false, GridStepPixels: 10,
                 SelectionGuideDisplay: SelectionGuideDisplay.Main, MagnifierDotCount: 18, MagnifierZoom: 7 }, "ガイド、表示先、グリッド間隔または拡大鏡が保存されない");
             screenGuide.Checked = true;
             pointerGuide.Checked = false;
@@ -472,6 +493,23 @@ internal static partial class Program
                         CheckFields(group);
                     }
                 }
+                else if (page.Text == "入力プリセット")
+                {
+                    var mode = (ComboBox)page.Controls.Find("CaptureMode", true).Single();
+                    int previous = mode.SelectedIndex;
+                    mode.SelectedIndex = (int)CaptureMode.Application;
+                    try
+                    {
+                        CheckFields(page, "InputMonitorTargetLabel");
+                        mode.SelectedIndex = (int)CaptureMode.Monitor;
+                        CheckFields(page, "InputApplicationWindow", "InputApplicationWindowLabel");
+                        var panel = page.Controls.Find("InputMonitorTarget", true).Single();
+                        foreach (Control field in panel.Controls)
+                            Check(field.Width >= 120 && field.Height >= 24 && panel.ClientRectangle.Contains(field.Bounds),
+                                $"{field.Name} のモニター選択欄が領域外: {field.Bounds}");
+                    }
+                    finally { mode.SelectedIndex = previous; }
+                }
                 else CheckFields(page);
             }
             void CheckShortcutHeaders(DataGridView grid)
@@ -490,7 +528,7 @@ internal static partial class Program
                 }
                 grid.Font = normal;
             }
-            void CheckFields(TabPage page)
+            void CheckFields(TabPage page, params string[] omitted)
             {
                 LayoutTree(form);
                 if (page.Controls.Find("ResetSettingsPage", true).SingleOrDefault() is Button reset)
@@ -502,7 +540,7 @@ internal static partial class Program
                 }
                 if (page.Controls.Find("PresetCaptureShortcuts", true).SingleOrDefault() is DataGridView grid)
                     CheckShortcutHeaders(grid);
-                foreach (var input in Descendants(page).Where(c => c is TextBox or ComboBox && c.Parent is not UpDownBase))
+                foreach (var input in Descendants(page).Where(c => c is TextBox or ComboBox && c.Parent is not UpDownBase && !omitted.Contains(c.Name)))
                 {
                     bool captureGrid = input.Parent!.Name is "CaptureBeforeKeysGrid" or "CaptureKeysGrid";
                     int minimumWidth = input.Name.EndsWith("EditorPreset", StringComparison.Ordinal) ? 160
@@ -520,7 +558,8 @@ internal static partial class Program
                             $"{input.Name} の下余白が収まらない: {input.Bounds} margin={input.Margin} parent={input.Parent.ClientRectangle}");
                 }
                 foreach (var label in Descendants(page).OfType<Label>().Where(label =>
-                    label.AutoSize && label.Parent is TableLayoutPanel table && table.GetColumn(label) == 0 && table.GetColumnSpan(label) == 1))
+                    label.AutoSize && !omitted.Contains(label.Name) && label.Parent is TableLayoutPanel table
+                    && table.GetColumn(label) == 0 && table.GetColumnSpan(label) == 1))
                 {
                     Size preferred = label.GetPreferredSize(Size.Empty);
                     Check(label.Width >= preferred.Width && label.Height >= preferred.Height, $"項目名 {label.Text} が切れる: {label.Size} preferred={preferred}");
@@ -544,11 +583,11 @@ internal static partial class Program
         });
         Run("撮影モード6種と未接続マイクIDが設定に保持される", () =>
         {
-            foreach (var captureMode in Enum.GetValues<CaptureMode>())
+            foreach (var captureMode in Enum.GetValues<CaptureMode>().Where(mode => mode is not (CaptureMode.Application or CaptureMode.Monitor)))
             {
                 using var form = NewSettings(new AppSettings { DefaultMode = captureMode, MicrophoneDeviceId = "missing" });
                 var combo = (ComboBox)form.Controls.Find("CaptureMode", true).Single();
-                Equal(7, combo.Items.Count);
+                Equal(9, combo.Items.Count);
                 Equal((int)captureMode, combo.SelectedIndex);
                 var microphones = (ComboBox)form.Controls.Find("MicrophoneDevice", true).Single();
                 Equal("missing", ((MicrophoneInfo)microphones.SelectedItem!).Id);

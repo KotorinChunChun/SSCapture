@@ -64,7 +64,11 @@ internal static partial class Program
             {
                 SavedRegions = [.. legacy.SavedRegions, region], ImageEditors = [app], CapturePresets = legacy.CapturePresets
                     .Select(p => p with { ImageEditorId = app.Id, WindowCrop = new(1, 2, 3, 4) }).ToArray(), SelectedImageEditorId = app.Id,
-                PresetCaptureShortcuts = [new("Ctrl+Alt+F6", region.Id, legacy.CapturePresets.Single(p => p.IsDefault).Id)],
+                PresetCaptureShortcuts =
+                [
+                    new("Ctrl+Alt+F6", region.Id, legacy.CapturePresets.Single(p => p.IsDefault).Id),
+                    .. legacy.PresetCaptureShortcuts!.Where(row => row.LegacyMonitorOutput)
+                ],
                 GridStepPixels = 5, ShowPointerGuide = false, KeepHistory = false, NotificationDisplay = NotificationDisplay.Display10,
                 ShowMagnifier = true, ShareCapturePresentation = true,
                 CaptureBeforeKeys = new(Ctrl: Capture.CaptureKeyAction.SelectControl)
@@ -82,7 +86,7 @@ internal static partial class Program
             var clone = SettingsTransfer.Read(export);
             Equal(region.Id, clone.SavedRegions.Last().Id);
             Equal(Capture.CaptureSelectionMethod.TwoClicks, clone.SavedRegions.Last().SelectionMethod);
-            Equal(input.PresetCaptureShortcuts!.Single(), clone.PresetCaptureShortcuts!.Single());
+            Check(input.PresetCaptureShortcuts!.SequenceEqual(clone.PresetCaptureShortcuts!), "撮影キーの移行結果を往復で保持していない");
             Equal(new WindowCrop(1, 2, 3, 4), clone.CapturePresets.Single(p => p.IsDefault).WindowCrop);
             Check(clone.ShowMagnifier && clone.ShareCapturePresentation, "拡大鏡・配信表示の設定が失われた");
             Equal(Capture.CaptureKeyAction.SelectControlPush, clone.CaptureBeforeKeys.Ctrl);
@@ -102,7 +106,7 @@ internal static partial class Program
             var persisted = target.Load(out var warning);
             Equal<string?>(null, warning);
             Equal(region.Id, persisted.SavedRegions.Last().Id);
-            Equal(input.PresetCaptureShortcuts!.Single(), persisted.PresetCaptureShortcuts!.Single());
+            Check(input.PresetCaptureShortcuts!.SequenceEqual(persisted.PresetCaptureShortcuts!), "取込後に撮影キーが変わった");
         }));
 
         Run("未知の形式・設定世代、不正JSON、重複、キー競合、参照切れを拒否する", () => WithSettingsDirectory(directory =>

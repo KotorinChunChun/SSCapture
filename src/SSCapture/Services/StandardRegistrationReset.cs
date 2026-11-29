@@ -2,13 +2,17 @@ namespace SSCapture.Services;
 
 internal static class StandardRegistrationReset
 {
-    internal static AppSettings RestoreInputs(AppSettings settings)
+    private const string SnippingToolKey = "builtin-snipping-tool";
+
+    internal static AppSettings RestoreInputs(AppSettings settings, Func<IReadOnlyList<ActiveCaptureMonitor>>? readDisplays = null)
     {
         var defaults = new AppSettings().EnsurePresets().SavedRegions;
         if (settings.SavedRegions.Any(preset => preset.BuiltInKey == PresetSettings.InitialWindowKey))
             defaults = [..defaults, SavedRegion.FromSettings("ウィンドウ", new AppSettings { DefaultMode = CaptureMode.Window }) with
             { Id = PresetSettings.InitialWindowKey, BuiltInKey = PresetSettings.InitialWindowKey }];
-        var regions = Restore(settings.SavedRegions, defaults,
+        var monitorDefaults = (readDisplays ?? MonitorCaptureTarget.ReadDisplays)()
+            .Select(display => PresetSettings.MonitorInput(display.Number));
+        var regions = Restore(settings.SavedRegions, defaults.Concat(monitorDefaults),
             preset => (preset.Id, preset.Name, preset.BuiltInKey), MatchesLegacyInput,
             (template, previous, id, name) => template with { Id = id, Name = name, IsDefault = previous?.IsDefault == true });
         return settings with { SavedRegions = PresetSettings.OrderFixedPresets(regions) };
@@ -29,10 +33,20 @@ internal static class StandardRegistrationReset
         return settings with { CapturePresets = presets };
     }
 
-    internal static AppSettings RestoreExternalApplications(AppSettings settings)
+    internal static AppSettings RestoreExternalApplications(AppSettings settings,
+        Func<ExternalApplicationLaunch, string?>? findAssociation = null)
     {
-        var template = new AppSettings().EnsurePresets().ImageEditors.Single();
-        var apps = Restore(settings.ImageEditors, [template],
+        List<ExternalApplication> templates = [new AppSettings().EnsurePresets().ImageEditors.Single()];
+        const ExternalApplicationLaunch snippingTool = ExternalApplicationLaunch.SnippingToolPng;
+        if (!settings.ImageEditors.Any(app => app.Launch == snippingTool && app.BuiltInKey != PresetSettings.PaintKey)
+            && !string.IsNullOrWhiteSpace((findAssociation ?? PngEditorAssociation.Find)(snippingTool)))
+        {
+            templates.Add(new ExternalApplication
+            {
+                Id = SnippingToolKey, BuiltInKey = SnippingToolKey, Name = "Snipping Tool", Launch = snippingTool
+            });
+        }
+        var apps = Restore(settings.ImageEditors, templates,
             app => (app.Id, app.Name, app.BuiltInKey), MatchesLegacyPaint,
             (standard, _, id, name) => standard with { Id = id, Name = name },
             settings.VideoEditors.Select(app => app.Id));

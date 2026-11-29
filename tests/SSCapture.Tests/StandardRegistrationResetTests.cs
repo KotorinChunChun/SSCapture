@@ -6,6 +6,93 @@ internal static partial class Program
 {
     private static void StandardRegistrationResetTests()
     {
+        Run("新規設定はPNG関連付けがある場合だけSnipping Toolを追加しペイントを既定にする", () =>
+        {
+            var unavailable = PresetSettings.CreateInitialSettings(NoPngAssociation);
+            var available = PresetSettings.CreateInitialSettings(SnippingToolPngAssociation);
+            unavailable.Validate();
+            available.Validate();
+            var paint = unavailable.ImageEditors.Single();
+            Equal(paint, available.ImageEditors[0]);
+            var snippingTool = available.ImageEditors.Single(app => app.Launch == ExternalApplicationLaunch.SnippingToolPng);
+            Equal("Snipping Tool", snippingTool.Name);
+            Equal("builtin-snipping-tool", snippingTool.BuiltInKey);
+            Equal(paint.Id, available.SelectedImageEditorId);
+            Equal(paint.Id, available.CapturePresets.Single(preset => preset.IsDefault).ImageEditorId);
+        });
+
+        Run("初回読込だけ検出し保存済み設定や削除済みのSnipping Toolを更新で追加しない", () =>
+        {
+            string directory = Directory.CreateTempSubdirectory("sscapture-editor-defaults-").FullName;
+            try
+            {
+                string path = Path.Combine(directory, "settings.json");
+                int probes = 0;
+                var store = new SettingsStore(path, launch => { probes++; return SnippingToolPngAssociation(launch); });
+                var first = store.Load(out var warning);
+                Equal<string?>(null, warning);
+                Equal(1, probes);
+                Equal(1, first.ImageEditors.Count(app => app.Launch == ExternalApplicationLaunch.SnippingToolPng));
+                var removed = first with { ImageEditors = [first.ImageEditors[0]] };
+                store.Save(removed);
+                Equal(removed.ImageEditors.Single(), store.Load(out warning).ImageEditors.Single());
+                Equal<string?>(null, warning);
+                File.WriteAllText(path, """{"SchemaVersion":3,"ExternalApplicationsVersion":0}""");
+                Equal(PresetSettings.PaintKey, store.Load(out warning).ImageEditors.Single().BuiltInKey);
+                Equal<string?>(null, warning);
+                Equal(1, probes);
+            }
+            finally { Directory.Delete(directory, recursive: true); }
+        });
+
+        Run("外部アプリ復元は既存Snipping Toolの名前とIDと既定・出力参照を維持する", () =>
+        {
+            var defaults = PresetSettings.CreateInitialSettings(NoPngAssociation);
+            var registered = new ExternalApplication
+            {
+                Id = "my-snipping-tool", Name = "登録済みのSnipping Tool", Launch = ExternalApplicationLaunch.SnippingToolPng
+            };
+            var changed = defaults with
+            {
+                ImageEditors = [..defaults.ImageEditors, registered],
+                SelectedImageEditorId = registered.Id,
+                NotificationApplicationId = registered.Id,
+                CapturePresets = defaults.CapturePresets.Select(preset =>
+                    preset.IsDefault ? preset with { ImageEditorId = registered.Id } : preset).ToArray()
+            };
+            foreach (var findAssociation in new Func<ExternalApplicationLaunch, string?>[] { NoPngAssociation, SnippingToolPngAssociation })
+            {
+                var restored = StandardRegistrationReset.RestoreExternalApplications(changed, findAssociation).ApplyDefaults();
+                restored.Validate();
+                Equal(registered, restored.ImageEditors.Single(app => app.Launch == registered.Launch));
+                Equal(registered.Id, restored.SelectedImageEditorId);
+                Equal(registered.Id, restored.NotificationApplicationId);
+                Check(ReferenceEquals(changed.CapturePresets, restored.CapturePresets), "出力プリセットに触れた");
+            }
+        });
+
+        Run("外部アプリ復元は登録IDと名前の衝突を避け同じ候補を二度追加しない", () =>
+        {
+            var defaults = PresetSettings.CreateInitialSettings(NoPngAssociation);
+            var custom = new ExternalApplication
+            {
+                Id = "builtin-snipping-tool", Name = "Snipping Tool", Executable = @"C:\custom.exe"
+            };
+            var video = custom with { Id = "builtin-snipping-tool-2" };
+            var changed = defaults with { ImageEditors = [..defaults.ImageEditors, custom], VideoEditors = [video] };
+            var unavailable = StandardRegistrationReset.RestoreExternalApplications(changed, NoPngAssociation);
+            Equal(ResetSnapshot(changed), ResetSnapshot(unavailable));
+            var restored = StandardRegistrationReset.RestoreExternalApplications(changed, SnippingToolPngAssociation);
+            restored.Validate();
+            Check(ReferenceEquals(custom, restored.ImageEditors[1]), "自作アプリを変更した");
+            Check(ReferenceEquals(changed.VideoEditors, restored.VideoEditors), "動画アプリを変更した");
+            var snippingTool = restored.ImageEditors.Single(app => app.Launch == ExternalApplicationLaunch.SnippingToolPng);
+            Equal("builtin-snipping-tool-3", snippingTool.Id);
+            Equal("Snipping Tool 2", snippingTool.Name);
+            Equal(ResetSnapshot(restored),
+                ResetSnapshot(StandardRegistrationReset.RestoreExternalApplications(restored, SnippingToolPngAssociation)));
+        });
+
         Run("新規設定の標準登録はすべて由来を持ち復元後も初期内容が一致する", () =>
         {
             var defaults = new AppSettings().ApplyDefaults();
@@ -82,7 +169,7 @@ internal static partial class Program
                 CapturePresets = [..defaults.CapturePresets, output],
                 NotificationApplicationId = paint.Id
             };
-            var restored = StandardRegistrationReset.RestoreExternalApplications(changed);
+            var restored = StandardRegistrationReset.RestoreExternalApplications(changed, NoPngAssociation);
             restored.Validate();
             Equal(paint, restored.ImageEditors.Single(p => p.Id == paint.Id));
             Check(ReferenceEquals(custom, restored.ImageEditors[0]), "自作アプリが変わった");
@@ -133,7 +220,7 @@ internal static partial class Program
             var reused = new ExternalApplication { Id = "old-paint", Name = "利用中のペイント", Executable = EditorExecutable.LegacyPaint };
             var defaults = new AppSettings { ImageEditors = [reused], SelectedImageEditorId = reused.Id }.ApplyDefaults();
             Equal(reused, defaults.ImageEditors.Single());
-            var restored = StandardRegistrationReset.RestoreExternalApplications(defaults);
+            var restored = StandardRegistrationReset.RestoreExternalApplications(defaults, NoPngAssociation);
             Equal(reused, restored.ImageEditors[0]);
             Equal(reused.Id, restored.SelectedImageEditorId);
             Equal("builtin-paint", restored.ImageEditors[1].BuiltInKey);
@@ -180,14 +267,23 @@ internal static partial class Program
             var changed = defaults with { CapturePresets = outputs, ImageEditors = apps };
             try { StandardRegistrationReset.RestoreOutputs(changed); throw new Exception("出力の上限を超えて復元した"); }
             catch (ArgumentException ex) { Check(ex.Message.Contains("100件"), "出力の上限が示されない"); }
-            try { StandardRegistrationReset.RestoreExternalApplications(changed); throw new Exception("画像アプリの上限を超えて復元した"); }
+            try { StandardRegistrationReset.RestoreExternalApplications(changed, NoPngAssociation); throw new Exception("画像アプリの上限を超えて復元した"); }
             catch (ArgumentException ex) { Check(ex.Message.Contains("50件"), "外部アプリの上限が示されない"); }
             Check(ReferenceEquals(outputs, changed.CapturePresets) && ReferenceEquals(apps, changed.ImageEditors), "元の登録を変更した");
         });
     }
 
     private static AppSettings RestoreAllRegistrationPages(AppSettings settings) =>
-        StandardRegistrationReset.RestoreOutputs(StandardRegistrationReset.RestoreExternalApplications(StandardRegistrationReset.RestoreInputs(settings)));
+        StandardRegistrationReset.RestoreOutputs(StandardRegistrationReset.RestoreExternalApplications(
+            StandardRegistrationReset.RestoreInputs(settings, () => []), NoPngAssociation));
+
+    private static string? NoPngAssociation(ExternalApplicationLaunch _) => null;
+
+    private static string? SnippingToolPngAssociation(ExternalApplicationLaunch launch)
+    {
+        Equal(ExternalApplicationLaunch.SnippingToolPng, launch);
+        return "fixture-png-association";
+    }
 
     private static string ResetSnapshot(AppSettings settings) => System.Text.Json.JsonSerializer.Serialize(settings, SettingsStore.Options);
 }

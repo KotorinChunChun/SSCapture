@@ -11,6 +11,9 @@ internal sealed class RegionManagerForm : BrandedForm
     private readonly Func<Size?, CaptureAnchor, Task<Rectangle?>>? selectAnchoredRegion;
     private readonly Func<SavedRegion[], string?> saveRegions;
     private readonly Func<IReadOnlyList<DisplayLayout>> displays;
+    private readonly Func<IReadOnlyList<ApplicationCaptureWindow>> applicationWindows;
+    private readonly Func<IReadOnlyList<ActiveCaptureMonitor>> monitorDisplays;
+    private readonly Func<Form, IReadOnlyList<ActiveCaptureMonitor>, bool, ActiveCaptureMonitor?> pickMonitor;
     private readonly ListBox list;
     private readonly TextBox name;
     private readonly NumericUpDown x, y, width, height;
@@ -20,6 +23,9 @@ internal sealed class RegionManagerForm : BrandedForm
     private readonly Button delete, addLast, previewBounds;
     private static readonly int FixedCoordinatesModeIndex = Enum.GetValues<CaptureMode>().Length;
     private readonly ComboBox captureMode, startDelay;
+    private readonly ComboBox applicationWindow;
+    private readonly Label monitorSummary;
+    private MonitorCaptureTarget? selectedMonitor;
     private readonly ComboBox selectionMethod;
     private readonly CheckBox coordinates, freezeFrame, includeCursor;
     private readonly AppSettings? profileSettings;
@@ -47,7 +53,9 @@ internal sealed class RegionManagerForm : BrandedForm
         Func<Size?, Task<Rectangle?>> selectRegion, Func<SavedRegion[], string?> saveRegions,
         Func<IReadOnlyList<DisplayLayout>>? displays = null,
         Func<Size?, CaptureAnchor, Task<Rectangle?>>? selectAnchoredRegion = null, bool embedded = false, AppSettings? profileSettings = null,
-        Action<string>? openPresetShortcuts = null)
+        Action<string>? openPresetShortcuts = null, Func<IReadOnlyList<ApplicationCaptureWindow>>? applicationWindows = null,
+        Func<IReadOnlyList<ActiveCaptureMonitor>>? monitorDisplays = null,
+        Func<Form, IReadOnlyList<ActiveCaptureMonitor>, bool, ActiveCaptureMonitor?>? pickMonitor = null)
         : base("入力プリセット")
     {
         this.profileSettings = profileSettings;
@@ -57,6 +65,9 @@ internal sealed class RegionManagerForm : BrandedForm
         this.selectAnchoredRegion = selectAnchoredRegion;
         this.saveRegions = saveRegions;
         this.displays = displays ?? RegionCoordinates.ReadDisplays;
+        this.applicationWindows = applicationWindows ?? CaptureApplication.ReadWindows;
+        this.monitorDisplays = monitorDisplays ?? MonitorCaptureTarget.ReadDisplays;
+        this.pickMonitor = pickMonitor ?? MonitorCapturePicker.Pick;
         Name = "RegionManagerForm";
         MinimizeBox = MaximizeBox = false;
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -93,7 +104,7 @@ internal sealed class RegionManagerForm : BrandedForm
         list.Format += (_, e) =>
         {
             if (e.ListItem is SavedRegion region)
-                e.Value = $"{(region.IsDefault ? "★ " : "")}{region.Name}{(openPresetShortcuts is null ? " / " + KeyDisplay.Binding(region.Shortcut) : "")} / {(region.UseFixedCoordinates ? $"({region.Bounds.X}, {region.Bounds.Y}) {region.Bounds.Width}×{region.Bounds.Height}" : SettingsForm.ModeName(region.Mode))}";
+                e.Value = FormatPresetListItem(region, showShortcut: openPresetShortcuts is null);
         };
         left.Controls.Add(list, 0, 0);
         var addNumeric = Button("新規（数値入力）", "NewNumericRegion", ButtonRole.Secondary);
@@ -194,26 +205,64 @@ internal sealed class RegionManagerForm : BrandedForm
         right.Controls.Add(header, 0, 0);
         var sections = new TabControl { Name = "InputPresetSections", Dock = DockStyle.Fill }; right.Controls.Add(sections, 0, 1);
         var conditionPage = new TabPage("取得条件"); var boundsPage = new TabPage("座標・寸法"); sections.TabPages.AddRange([conditionPage, boundsPage]); boundsPage.Controls.Add(editor);
-        var conditions = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 8 };
+        var conditions = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 10 };
         conditions.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 184)); conditions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        for (int row = 0; row < 7; row++) conditions.RowStyles.Add(new RowStyle(SizeType.Absolute, row == 6 ? 52 : 38)); conditions.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); conditionPage.Controls.Add(conditions);
+        for (int row = 0; row < 9; row++)
+            conditions.RowStyles.Add(new RowStyle(SizeType.Absolute, row == 8 ? 52 : 38));
+        conditions.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        conditionPage.Controls.Add(conditions);
         captureMode = new ComboBox { Name = "CaptureMode", Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList };
-        foreach (var mode in Enum.GetValues<CaptureMode>()) captureMode.Items.Add(SettingsForm.ModeName(mode)); captureMode.SelectedIndex = 0; AddField(conditions, "撮影モード", captureMode, 0);
+        foreach (var mode in Enum.GetValues<CaptureMode>())
+            captureMode.Items.Add(mode == CaptureMode.Monitor ? MonitorCaptureTarget.ModeLabel : SettingsForm.ModeName(mode));
+        captureMode.SelectedIndex = 0;
+        AddField(conditions, "撮影モード", captureMode, 0);
         if (profileSettings is not null) captureMode.Items.Add("固定位置とサイズ");
-        coordinates = new CheckBox { Name = "InputFixedCoordinates", Text = "登録した座標を使用する", AutoSize = true, Dock = DockStyle.Fill }; AddField(conditions, "位置", coordinates, 1);
-        freezeFrame = new CheckBox { Name = "FreezeFrame", Text = "撮影開始時の画面を固定", AutoSize = true, Dock = DockStyle.Fill }; AddField(conditions, "撮影タイミング", freezeFrame, 2);
-        includeCursor = new CheckBox { Name = "IncludeCursor", Text = "画像・動画に含める", AutoSize = true, Dock = DockStyle.Fill }; AddField(conditions, "マウスカーソル", includeCursor, 3);
+        applicationWindow = new ComboBox { Name = "InputApplicationWindow", Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList };
+        AddField(conditions, "対象アプリ", applicationWindow, 1);
+        var applicationLabel = conditions.GetControlFromPosition(0, 1)!;
+        applicationLabel.Name = "InputApplicationWindowLabel";
+        applicationWindow.DropDown += (_, _) => LoadApplicationChoices(SelectedApplication, refreshWindows: true);
+        var monitorFields = new TableLayoutPanel { Name = "InputMonitorTarget", Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2,
+            Margin = Padding.Empty };
+        monitorFields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        monitorFields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        monitorFields.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
+        monitorFields.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        var chooseNumber = SettingsForm.MakeButton("番号で選択…", "SelectMonitorByNumber");
+        var chooseHardware = SettingsForm.MakeButton("HWIDで選択…", "SelectMonitorByHardwareId");
+        chooseNumber.Dock = chooseHardware.Dock = DockStyle.Fill;
+        chooseNumber.CausesValidation = chooseHardware.CausesValidation = false;
+        monitorFields.Controls.Add(chooseNumber, 0, 0);
+        monitorFields.Controls.Add(chooseHardware, 1, 0);
+        monitorSummary = new Label { Name = "InputMonitorSummary", Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
+        monitorFields.Controls.Add(monitorSummary, 0, 1);
+        monitorFields.SetColumnSpan(monitorSummary, 2);
+        AddField(conditions, "対象モニター", monitorFields, 2);
+        var monitorLabel = conditions.GetControlFromPosition(0, 2)!;
+        monitorLabel.Name = "InputMonitorTargetLabel";
+        chooseNumber.Click += (_, _) => PickMonitor(useHardware: false);
+        chooseHardware.Click += (_, _) => PickMonitor(useHardware: true);
+        coordinates = new CheckBox { Name = "InputFixedCoordinates", Text = "登録した座標を使用する", AutoSize = true, Dock = DockStyle.Fill }; AddField(conditions, "位置", coordinates, 3);
+        freezeFrame = new CheckBox { Name = "FreezeFrame", Text = "撮影開始時の画面を固定", AutoSize = true, Dock = DockStyle.Fill }; AddField(conditions, "撮影タイミング", freezeFrame, 4);
+        includeCursor = new CheckBox { Name = "IncludeCursor", Text = "画像・動画に含める", AutoSize = true, Dock = DockStyle.Fill }; AddField(conditions, "マウスカーソル", includeCursor, 5);
 
         selectionMethod = new ComboBox { Name = "SelectionMethod", Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList };
         selectionMethod.Items.AddRange(["ドラッグ", "2点クリック"]);
         selectionMethod.SelectedIndex = 0;
-        AddField(conditions, "選択方法", selectionMethod, 4);
+        AddField(conditions, "選択方法", selectionMethod, 6);
         startDelay = new ComboBox { Name = "CaptureStartDelay", Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList };
         foreach (var delay in Enum.GetValues<CaptureStartDelay>()) startDelay.Items.Add(CaptureDelay.Label(delay));
         startDelay.SelectedIndex = 0;
-        AddField(conditions, "タイマー", startDelay, 5);
+        AddField(conditions, "タイマー", startDelay, 7);
         void UpdateCoordinates()
         {
+            bool appMode = captureMode.SelectedIndex == (int)CaptureMode.Application;
+            bool monitorMode = captureMode.SelectedIndex == (int)CaptureMode.Monitor;
+            applicationLabel.Visible = applicationWindow.Visible = appMode;
+            conditions.RowStyles[1].Height = appMode ? 38 : 0;
+            monitorLabel.Visible = monitorFields.Visible = monitorMode;
+            conditions.RowStyles[2].Height = monitorMode ? 66 : 0;
+            freezeFrame.Enabled = !appMode && !monitorMode;
             x.Enabled = y.Enabled = previewBounds.Enabled = coordinates.Checked;
             captureMode.Enabled = profileSettings is not null || !coordinates.Checked;
             selectionMethod.Enabled = !coordinates.Checked && (CaptureMode)captureMode.SelectedIndex is CaptureMode.Rectangle or CaptureMode.Scroll;
@@ -261,7 +310,7 @@ internal sealed class RegionManagerForm : BrandedForm
         else
         {
             width.Name = "FixedWidth"; height.Name = "FixedHeight"; anchor.Name = "FixedCaptureAnchor";
-            conditions.Controls.Remove(conditions.GetControlFromPosition(0, 1)!); conditions.Controls.Remove(coordinates); conditions.RowStyles[1].Height = 0;
+            conditions.Controls.Remove(conditions.GetControlFromPosition(0, 3)!); conditions.Controls.Remove(coordinates); conditions.RowStyles[3].Height = 0;
             captureMode.SelectedIndexChanged += (_, _) => { if (!updatingFields) coordinates.Checked = captureMode.SelectedIndex == FixedCoordinatesModeIndex; };
             if (editing?.UseFixedCoordinates == true) captureMode.SelectedIndex = FixedCoordinatesModeIndex;
             body.ColumnStyles[0] = new ColumnStyle(SizeType.Absolute, SettingsEditorActions.PresetListWidth + SettingsEditorActions.PresetListGap);
@@ -326,6 +375,84 @@ internal sealed class RegionManagerForm : BrandedForm
     }
 
     private static SavedRegion Clone(SavedRegion region) => region with { Layout = region.Layout.ToArray() };
+
+    internal static string FormatPresetListItem(SavedRegion region, bool showShortcut)
+    {
+        string text = (region.IsDefault ? "★ " : "") + region.Name;
+        if (showShortcut) text += " / " + KeyDisplay.Binding(region.Shortcut);
+        if (region.UseFixedCoordinates)
+            return text + $" / ({region.Bounds.X}, {region.Bounds.Y}) {region.Bounds.Width}×{region.Bounds.Height}";
+        if (region.Mode == CaptureMode.Application && region.Application is { } application)
+            return text + " / " + application.Name;
+        if (region.Mode == CaptureMode.Monitor)
+            return text + " / " + MonitorCaptureTarget.ModeLabel;
+        string mode = SettingsForm.ModeName(region.Mode);
+        return region.Mode == CaptureMode.FixedRegion && region.Name == $"{mode} {region.Bounds.Width}×{region.Bounds.Height}"
+            ? text : text + " / " + mode;
+    }
+
+    private CaptureApplication? SelectedApplication => (applicationWindow.SelectedItem as ApplicationChoice)?.Application;
+
+    private void LoadApplicationChoices(CaptureApplication? application, bool refreshWindows = false)
+    {
+        bool previousUpdate = updatingFields;
+        updatingFields = true;
+        try
+        {
+            applicationWindow.Items.Clear();
+            var selected = application is null ? new ApplicationChoice(null, "起動中のウィンドウを選択")
+                : new ApplicationChoice(application, application.Name);
+            applicationWindow.Items.Add(selected);
+            if (refreshWindows)
+            {
+                foreach (var window in applicationWindows())
+                    applicationWindow.Items.Add(new ApplicationChoice(window.Application, window.ToString()));
+                if (applicationWindow.Items.Count == 1)
+                    SetStatus("撮影できるウィンドウがありません。対象アプリを起動し、ウィンドウを表示してください。", true);
+            }
+            applicationWindow.SelectedItem = selected;
+        }
+        finally { updatingFields = previousUpdate; }
+    }
+
+    private sealed record ApplicationChoice(CaptureApplication? Application, string Text)
+    {
+        public override string ToString() => Text;
+    }
+
+    private void PickMonitor(bool useHardware)
+    {
+        try
+        {
+            var target = pickMonitor(Host, monitorDisplays(), useHardware);
+            if (target is null) return;
+            selectedMonitor = useHardware
+                ? new MonitorCaptureTarget(null, target.HardwareId, target.InstanceId) : new MonitorCaptureTarget(target.Number);
+            ShowMonitorTarget(target);
+            if (autoSave) StoreCurrent();
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            SetStatus("モニターの情報を取得できません: " + ex.Message, true);
+        }
+    }
+
+    private void ShowMonitorTarget(ActiveCaptureMonitor? display = null)
+    {
+        if (selectedMonitor is null)
+        {
+            monitorSummary.Text = "";
+            return;
+        }
+        if (display is null)
+        {
+            try { display = selectedMonitor.Resolve(monitorDisplays()); }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { }
+        }
+        bool byNumber = selectedMonitor.Number.HasValue;
+        string target = display?.Summary ?? (byNumber ? $"画面{selectedMonitor.Number}" : selectedMonitor.HardwareId!) + "（接続を確認できません）";
+        monitorSummary.Text = (byNumber ? "番号 · " : "HWID · ") + target;
+    }
     internal void AttachRecordingSettings(CheckBox system, CheckBox mic, ComboBox device)
     {
         systemAudio = system; micAudio = mic; microphone = device;
@@ -350,7 +477,9 @@ internal sealed class RegionManagerForm : BrandedForm
     internal void EnableAutoSave()
     {
         autoSave = true;
-        PresetAutoSaveBinding.Attach(this, () => !updatingFields && !reloading && !committing && !selecting,
+        PresetAutoSaveBinding.Attach(this, () => !updatingFields && !reloading && !committing && !selecting
+            && (captureMode.SelectedIndex != (int)CaptureMode.Application || SelectedApplication is not null)
+            && (captureMode.SelectedIndex != (int)CaptureMode.Monitor || selectedMonitor is not null),
             () => StoreCurrent());
     }
     private void MakeDefault()
@@ -397,7 +526,11 @@ internal sealed class RegionManagerForm : BrandedForm
         try
         {
             name.Text = ""; shortcut.Value = "";
-            captureMode.SelectedIndex = (int)(profileSettings?.DefaultMode ?? CaptureMode.FixedRegion);
+            var initialMode = profileSettings?.DefaultMode ?? CaptureMode.FixedRegion;
+            captureMode.SelectedIndex = (int)(initialMode is CaptureMode.Application or CaptureMode.Monitor ? CaptureMode.Rectangle : initialMode);
+            LoadApplicationChoices(null);
+            selectedMonitor = null;
+            ShowMonitorTarget();
             coordinates.Checked = profileSettings is null; freezeFrame.Checked = profileSettings?.FreezeFrame ?? true; includeCursor.Checked = profileSettings?.IncludeCursor ?? false;
             selectionMethod.SelectedIndex = (int)(profileSettings?.SelectionMethod ?? SSCapture.Capture.CaptureSelectionMethod.Drag);
             startDelay.SelectedIndex = 0;
@@ -444,6 +577,9 @@ internal sealed class RegionManagerForm : BrandedForm
         automaticName = region.Name == RegionAutoName.Create(region.Shortcut, region.Bounds);
         name.Text = region.Name; shortcut.Value = region.Shortcut;
         captureMode.SelectedIndex = profileSettings is not null && region.UseFixedCoordinates ? FixedCoordinatesModeIndex : (int)region.Mode; coordinates.Checked = region.UseFixedCoordinates; freezeFrame.Checked = region.FreezeFrame; includeCursor.Checked = region.IncludeCursor; anchor.SelectedIndex = (int)region.FixedAnchor;
+        LoadApplicationChoices(region.Application);
+        selectedMonitor = region.Monitor;
+        ShowMonitorTarget();
         selectionMethod.SelectedIndex = (int)region.SelectionMethod;
         startDelay.SelectedIndex = Array.IndexOf(Enum.GetValues<CaptureStartDelay>(), region.StartDelay);
         LoadAudio(region);
@@ -492,6 +628,8 @@ internal sealed class RegionManagerForm : BrandedForm
             : RegionCoordinates.FromBounds(name.Text.Trim(), bounds, displays(), editing?.Id, shortcut.Value);
         next = next with { Name = name.Text.Trim(), Shortcut = shortcut.Value, ProfileVersion = 2, UseFixedCoordinates = coordinates.Checked, BuiltInKey = editing?.BuiltInKey,
             Mode = captureMode.SelectedIndex == FixedCoordinatesModeIndex ? CaptureMode.FixedRegion : (CaptureMode)captureMode.SelectedIndex, FixedAnchor = ((AnchorItem)anchor.SelectedItem!).Value,
+            Application = captureMode.SelectedIndex == (int)CaptureMode.Application ? SelectedApplication : null,
+            Monitor = captureMode.SelectedIndex == (int)CaptureMode.Monitor ? selectedMonitor : null,
             FreezeFrame = freezeFrame.Checked, IncludeCursor = includeCursor.Checked, PaddingPixels = editing?.PaddingPixels ?? 0,
             SelectionMethod = (Capture.CaptureSelectionMethod)selectionMethod.SelectedIndex,
             StartDelay = startDelay.SelectedIndex >= 0 ? Enum.GetValues<CaptureStartDelay>()[startDelay.SelectedIndex] : CaptureStartDelay.None,

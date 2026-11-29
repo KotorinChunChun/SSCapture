@@ -304,6 +304,18 @@ await Run("所有予約だけを整理し取消で復元", async () =>
     f.CheckData();
 });
 await Run("単体の自動起動は既定OFF・正式配置限定・共通タスク・失敗時復元", () => Done(() => StartupRegistrationTests.Run(output)));
+await Run("単体導入の自動起動は説明書が使用中でも適用でき、実行物の改変は拒否する", () => Done(() =>
+    StartupRegistrationTests.RunInstalled(New())));
+await Run("保守対象の定義は無表示起動を含む管理能力を保持し起動拒否にならない", async () =>
+{
+    var f = New();
+    string missingRoot = Path.Combine(f.Base, "missing-exe");
+    Directory.CreateDirectory(missingRoot);
+    foreach (string cap in new[] { "status", "show", "stop", "silent-start" })
+        Check(TargetValidator.Definition.Capabilities?.Contains(cap) == true);
+    var state = await new ToolManager(missingRoot).Start(TargetValidator.Definition, showWindow: false);
+    Check(!state.Detail.Contains("手動の画面起動だけ", StringComparison.Ordinal));
+});
 if (args.Length > 1)
 {
     await Run("公開0.1.1の実配布物を照合して更新・利用者データを保持", async () =>

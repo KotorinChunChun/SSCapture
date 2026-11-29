@@ -7,10 +7,11 @@ internal static partial class Program
 {
     private static void SettingsPageResetTests()
     {
+        AllSettingsResetTests();
         Run("基本と履歴の初期化は各ページの下書きだけを変更し保存で確定する", () =>
         {
             var initial = new AppSettings { GridStepPixels = 27, ShowMagnifier = true, MagnifierDotCount = 16, MagnifierZoom = 8, KeepHistory = true, PersistHistory = true,
-                NotificationDurationSeconds = 17, SelectionGuideDisplay = SelectionGuideDisplay.Main };
+                NotificationDurationSeconds = 17, SelectionGuideDisplay = SelectionGuideDisplay.Main, ShowCrosshairGuide = false };
             var saved = new List<AppSettings>();
             using var form = new SettingsForm(initial, next => { saved.Add(next); return null; }, _ => { }, () => []);
             _ = form.Handle;
@@ -27,6 +28,7 @@ internal static partial class Program
             Equal(20m, Field<NumericUpDown>(form, "GridStepPixels").Value);
             Equal(0, Field<ComboBox>(form, "SelectionGuideDisplay").SelectedIndex);
             Check(!Field<CheckBox>(form, "ShowMagnifier").Checked, "拡大鏡が初期値に戻っていない");
+            Check(Field<CheckBox>(form, "ShowCrosshairGuide").Checked, "矩形のガイド線が初期値に戻っていない");
             Equal(20, (int)Field<ComboBox>(form, "MagnifierDotCount").SelectedItem!);
             Equal(4m, Field<NumericUpDown>(form, "MagnifierZoom").Value);
             Check(Field<CheckBox>(form, "KeepHistory").Checked, "履歴の設定が変わった");
@@ -38,6 +40,7 @@ internal static partial class Program
             Equal(27m, Field<NumericUpDown>(form, "GridStepPixels").Value);
             Equal(8m, Field<NumericUpDown>(form, "MagnifierZoom").Value);
             Check(Field<CheckBox>(form, "ShowMagnifier").Checked && !revert.Enabled, "保存済みの状態に戻らない");
+            Check(!Field<CheckBox>(form, "ShowCrosshairGuide").Checked, "既存のガイド線OFFに戻らない");
             Equal(0, saved.Count);
             CaptureCommandClick(basic, "ResetSettingsPage");
 
@@ -86,15 +89,12 @@ internal static partial class Program
             Equal(custom.Name, restored.Single(region => region.Id == custom.Id).Name);
         });
 
-        Run("PC作業中の初期割り当てとの競合を表示し即時撮影キーを変えない", () =>
+        Run("PC作業中の初期割り当てとの競合を表示し再撮影キーを変えない", () =>
         {
             var defaults = new AppSettings().ApplyDefaults();
-            var instant = defaults.InstantShortcuts.ToArray();
-            instant[0] = "Win+Shift+S";
             var currentRows = new PresetCaptureShortcut[] { new("Ctrl+F11") };
             int writes = 0;
-            using var form = new SettingsForm(defaults with { InstantShortcuts = instant, PresetCaptureShortcuts = currentRows,
-                ScreenshotShortcut1 = "", ScreenshotShortcut2 = "", RecordingShortcut1 = "", RecordingShortcut2 = "", LastRecipeShortcut = "Ctrl+F12" },
+            using var form = new SettingsForm(defaults with { PresetCaptureShortcuts = currentRows, LastRecipeShortcut = "Win+Shift+S" },
                 _ => { writes++; return null; }, _ => { }, () => []);
             _ = form.Handle;
             form.SelectCategory("ショートカット");
@@ -104,9 +104,9 @@ internal static partial class Program
             var editor = tabs.TabPages[0].Controls.Find("PresetCaptureShortcuts", true).Single();
             form.ResetSelectedPage();
             var status = Field<TextBox>(form, "Status").Text;
-            Check(status.Contains("重複", StringComparison.Ordinal) && status.Contains("即時撮影 1", StringComparison.Ordinal), "競合する割り当て名がない: " + status);
+            Check(status.Contains("重複", StringComparison.Ordinal) && status.Contains("直前の設定で再撮影", StringComparison.Ordinal), "競合する割り当て名がない: " + status);
             Equal(1, ((DataGridView)editor).Rows.Count);
-            Equal("Ctrl+F12", Field<HotkeyEditor>(form, "LastRecipeShortcut").Value);
+            Equal("Win+Shift+S", Field<HotkeyEditor>(form, "LastRecipeShortcut").Value);
             tabs.SelectedIndex = 1;
             CaptureCommandClick(tabs.TabPages[1], "ResetSettingsPage");
             Equal(AppSettings.DefaultLastRecipeShortcut, Field<HotkeyEditor>(form, "LastRecipeShortcut").Value);

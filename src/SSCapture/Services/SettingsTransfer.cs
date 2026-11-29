@@ -123,7 +123,11 @@ internal static class SettingsTransfer
             }
         }
 
-        var instantSlots = candidateKeys.Where(assignment => assignment.DisplayNumber > 0).Select(assignment => assignment.DisplayNumber).ToArray();
+        var instantSlots = candidateKeys.Where(assignment => assignment.DisplayNumber > 0).Select(assignment => assignment.DisplayNumber)
+            .Concat((candidate.PresetCaptureShortcuts ?? []).Select(row =>
+                candidate.SavedRegions.FirstOrDefault(region => region.Id == row.InputPresetId && region.Mode == CaptureMode.Monitor)
+                    ?.Monitor?.Number ?? 0))
+            .Where(number => number > 0).Distinct().Order().ToArray();
         if (instantSlots.Length > 0 || candidate.NotificationDisplay >= NotificationDisplay.Display1)
         {
             var targets = ReadDevices(readDisplayTargets ?? InstantCapture.ReadDisplays);

@@ -21,7 +21,6 @@ internal sealed partial class SettingsForm : BrandedForm
     private readonly ComboBox notificationCorner, notificationDisplay, fixedCaptureAnchor;
     private readonly ComboBox notificationApplication;
     private readonly CheckBox holdNotification;
-    private readonly HotkeyEditor[] instantKeys = new HotkeyEditor[10];
     private readonly ComboBox mode, microphone;
     private readonly CheckBox clipboardOutput, fileOutput, externalOutput, freeze, systemAudio, micAudio, openFolderAfterSave;
     private readonly TextBox status;
@@ -31,6 +30,7 @@ internal sealed partial class SettingsForm : BrandedForm
     private StatusMessage? statusMessage;
     private readonly Func<AppSettings, string?> save;
     private readonly Func<string?>? restartAsAdministrator;
+    private readonly Func<Task<string?>>? resetAllSettings;
     private readonly CapturePresetEditor presetEditor;
     private readonly PresetCaptureShortcutEditor presetShortcutEditor;
     private readonly TabControl shortcutTabs;
@@ -53,7 +53,8 @@ internal sealed partial class SettingsForm : BrandedForm
         SavedRegion? lastRegion = null, Func<Size?, CaptureAnchor, Task<Rectangle?>>? selectInputRegion = null,
         Func<IReadOnlyList<DisplayLayout>>? regionDisplays = null, IStartupRegistration? startupRegistration = null,
         AppSettings? lastOutputSettings = null, Action<string>? exportSettings = null,
-        Func<AppSettings, string?>? importSettings = null, Func<string?>? restartAsAdministrator = null)
+        Func<AppSettings, string?>? importSettings = null, Func<string?>? restartAsAdministrator = null,
+        Func<Task<string?>>? resetAllSettings = null, Action? openSettingsDirectory = null)
         : base("設定")
     {
         settings = settings.UpdateDefaultProjections();
@@ -64,6 +65,7 @@ internal sealed partial class SettingsForm : BrandedForm
         committed = settings;
         save = onSave;
         this.restartAsAdministrator = restartAsAdministrator;
+        this.resetAllSettings = resetAllSettings;
         this.now = now ?? (() => DateTimeOffset.Now);
         Name = "SettingsForm";
         MinimizeBox = false;
@@ -166,32 +168,12 @@ internal sealed partial class SettingsForm : BrandedForm
         shortcutTabs.TabPages.Insert(1, instantPage);
         ((TabPage)instant.Parent!).AutoScroll = true;
         instant.Dock = DockStyle.Top;
-        instant.Height = 480;
+        instant.Height = 40;
         instant.ColumnStyles[0].Width = 196;
-        instant.RowCount = 12;
+        instant.RowCount = 1;
         instant.RowStyles.Clear();
         for (int row = 0; row < instant.RowCount; row++) instant.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
         lastRecipeKey = KeyField(instant, "直前の設定で再撮影", "LastRecipeShortcut", settings.LastRecipeShortcut, 0);
-        var displaySummary = new Label { Name = "InstantDisplays", Dock = DockStyle.Fill, AutoEllipsis = true };
-        instant.Controls.Add(displaySummary, 0, 1); instant.SetColumnSpan(displaySummary, 2);
-        var displayLabels = new Label[10];
-        for (int index = 0; index < 10; index++)
-        {
-            instantKeys[index] = KeyField(instant, $"画面{index + 1}", $"InstantShortcut{index + 1}", settings.InstantShortcuts[index], index + 2);
-            displayLabels[index] = (Label)instant.GetControlFromPosition(0, index + 2)!;
-            displayLabels[index].Name = $"InstantDisplayLabel{index + 1}";
-        }
-        void RefreshInstantDisplays()
-        {
-            var displays = InstantCapture.OrderDisplays((listDisplays ?? InstantCapture.ReadDisplays)());
-            displaySummary.Text = displays.Count == 0 ? "接続中の画面はありません。" : "接続中: " + string.Join(" / ", displays.Take(10).Select((display, index) =>
-                $"画面{index + 1}{(display.IsPrimary ? "（主）" : "")}: {display.DeviceName.Replace(@"\\.\", "")} ({display.Bounds.Width}×{display.Bounds.Height})"));
-            for (int index = 0; index < displayLabels.Length; index++)
-                displayLabels[index].Text = $"画面{index + 1}" + (index >= displays.Count ? "（未接続）" : displays[index].IsPrimary ? "（主）" : "");
-        }
-        RefreshInstantDisplays();
-        Activated += (_, _) => RefreshInstantDisplays();
-        instantPage.VisibleChanged += (_, _) => { if (instantPage.Visible) RefreshInstantDisplays(); };
         var audio = Page(tabs, "録画・音声");
         systemAudio = Toggle(audio, "PCの再生音", "SystemAudio", "録音する", settings.RecordSystemAudio, 0);
         micAudio = Toggle(audio, "マイク", "MicrophoneAudio", "録音する", settings.RecordMicrophone, 1);
@@ -391,7 +373,17 @@ internal sealed partial class SettingsForm : BrandedForm
             if (dialog.ShowDialog(this) != DialogResult.OK || dialog.Candidate is not { } candidate) return;
             if (importSettings!(candidate) is { } error) SetStatus(error, true);
         };
-        transfer.Controls.AddRange([exportButton, importButton]);
+        var openSettingsButton = MakeButton("設定フォルダを開く", "OpenSettingsFolder");
+        openSettingsButton.AutoSize = true;
+        openSettingsButton.Enabled = openSettingsDirectory is not null;
+        openSettingsButton.Click += (_, _) => openSettingsDirectory?.Invoke();
+        var resetButton = MakeButton("すべての設定を初期化…", "ResetAllSettings", ButtonRole.Danger);
+        resetButton.AutoSize = true;
+        resetButton.Enabled = resetAllSettings is not null;
+        resetButton.CausesValidation = false;
+        resetButton.Click += async (_, _) => await ResetAllAsync();
+        settingTips.SetToolTip(resetButton, "すべての設定を初期値へ戻して再起動します。撮影ファイル、保存済み履歴、KotorinToys経由の自動起動は保持します。");
+        transfer.Controls.AddRange([exportButton, importButton, openSettingsButton, resetButton]);
         basic.Controls.Add(transfer, 1, 5);
         foreach (Label label in basic.Controls.OfType<Label>())
         {
@@ -748,7 +740,8 @@ internal sealed partial class SettingsForm : BrandedForm
     public static string ModeName(CaptureMode value) => value switch
     {
         CaptureMode.Rectangle => "矩形", CaptureMode.Window => "ウィンドウ",
-        CaptureMode.FullScreen => "全画面", CaptureMode.Freeform => "自由形状", CaptureMode.FixedRegion => "固定サイズ", CaptureMode.Scroll => "スクロール撮影", _ => "矩形"
+        CaptureMode.FullScreen => "全画面", CaptureMode.Freeform => "自由形状", CaptureMode.FixedRegion => "固定サイズ",
+        CaptureMode.Scroll => "スクロール撮影", CaptureMode.Application => CaptureApplication.ModeLabel, _ => "矩形"
     };
     private sealed record ModeItem(CaptureMode Value) { public override string ToString() => ModeName(Value); }
     private sealed record CornerItem(NotificationCorner Value)

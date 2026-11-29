@@ -183,6 +183,8 @@ internal sealed class PresetCaptureShortcutEditor : UserControl
         var row = previous with
         {
             Key = key.Value, InputPresetId = inputId, OutputPresetId = outputId, Intent = captureIntent,
+            LegacyMonitorOutput = previous.LegacyMonitorOutput && captureIntent == CaptureIntent.Screenshot &&
+                inputId == previous.InputPresetId && outputId is null,
             LegacyInstantOutput = previous.LegacyInstantOutput && captureIntent == CaptureIntent.Screenshot && outputId is null
                 && (inputId is not null || !previous.SelectRangeWithDefaultInput)
         };
@@ -206,13 +208,14 @@ internal sealed class PresetCaptureShortcutEditor : UserControl
     private static void SetTooltips(DataGridViewRow displayRow, PresetCaptureShortcut row)
     {
         displayRow.Cells[2].ToolTipText = row.UsesNormalSelection ? "既定が固定座標でも選択画面を開きます。" : "";
-        displayRow.Cells[3].ToolTipText = row.LegacyInstantOutput ? "旧固定位置キーの即時出力（コピーとファイル保存）" : "";
+        displayRow.Cells[3].ToolTipText = row.LegacyMonitorOutput ? "コピー・ファイル保存・撮影時の設定情報の既存設定を使います。"
+            : row.LegacyInstantOutput ? "旧固定位置キーの即時出力（コピーとファイル保存）" : "";
     }
 
     private object[] DisplayValues(PresetCaptureShortcut row) =>
         [KeyDisplay.Binding(row.Key), row.IntentLabel,
             row.InputPresetId is null ? "★既定を使う" : FindItem(inputs, row.InputPresetId).Name,
-            row.OutputPresetId is null ? "★既定を使う" : FindItem(outputs, row.OutputPresetId).Name];
+            row.LegacyMonitorOutput ? "従来の即時出力" : row.OutputPresetId is null ? "★既定を使う" : FindItem(outputs, row.OutputPresetId).Name];
 
     private static void SetChoices(ComboBox combo, PresetItem[] choices, string? id)
     {

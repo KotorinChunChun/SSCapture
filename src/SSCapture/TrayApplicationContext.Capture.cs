@@ -45,16 +45,19 @@ internal sealed partial class TrayApplicationContext
         {
             PrepareCaptureUi(syncClosedMenu: menuTarget is not null);
             DateTimeOffset capturedAt = DateTimeOffset.Now;
-            var displays = InstantCapture.ReadDisplays();
-            Rectangle bounds = menuTarget is null
-                ? InstantCapture.ResolveDisplay(number, displays)
-                : InstantCapture.ResolveDisplay(menuTarget, displays).Bounds;
-            var capture = await InstantCapture.TakeWithContextAsync(bounds, settings);
+            var displays = MonitorCaptureTarget.ReadDisplays();
+            var monitor = menuTarget is null ? new MonitorCaptureTarget(number).Resolve(displays)
+                : displays.SingleOrDefault(display => StringComparer.OrdinalIgnoreCase.Equals(display.DeviceName, menuTarget.DeviceName))
+                    ?? throw new InvalidOperationException("選択したモニターの接続を確認できませんでした。");
+            Rectangle bounds = monitor.Bounds;
+            var captureSettings = MonitorCaptureTarget.ApplyNaming(settings);
+            var capture = await InstantCapture.TakeWithContextAsync(bounds, captureSettings);
             using Bitmap image = capture.Image;
             // Keep capture exclusive until output completes. The optional protected
             // completion toast is shown only after pixels have been acquired.
-            StoreStatus(await InstantCapture.DeliverAsync(image, settings, capturedAt, output, regionName: $"画面{number}",
-                captureBounds: bounds, metadata: capture.Metadata, replaySource: new CaptureReplaySource.Monitors([bounds])));
+            StoreStatus(await InstantCapture.DeliverAsync(image, captureSettings, capturedAt, output, regionName: $"画面{number}",
+                captureBounds: bounds, metadata: capture.Metadata,
+                replaySource: new CaptureReplaySource.MonitorPreset(monitor), namingWindow: monitor.NamingWindow));
         }
         catch (Exception ex)
         {

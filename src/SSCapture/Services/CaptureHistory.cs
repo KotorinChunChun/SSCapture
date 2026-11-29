@@ -29,7 +29,7 @@ internal sealed class CaptureHistory(int capacity = 20, long byteLimit = 256L * 
             enabled = keep;
             bool wasPersistent = persistent;
             persistent = storage is not null && keep && persist;
-            if (persistent && restore)
+            if (persistent && (restore || !wasPersistent))
                 TryStorage(Restore);
             if (wasPersistent && !persistent && storage is not null)
             {
@@ -40,8 +40,9 @@ internal sealed class CaptureHistory(int capacity = 20, long byteLimit = 256L * 
             else
             {
                 Prune();
-                if (persistent && !wasPersistent && !restore)
-                    foreach (var item in items) Save(item.Entry, item.Image);
+                if (persistent && !wasPersistent)
+                    foreach (var item in items)
+                        if (!savedEntries.Contains(item.Entry.Id)) Save(item.Entry, item.Image);
             }
         }
     }
@@ -58,10 +59,7 @@ internal sealed class CaptureHistory(int capacity = 20, long byteLimit = 256L * 
             if (Expired(captureTime)) return;
             var entry = new HistoryEntry(Guid.NewGuid(), captureTime, image.Size, savedPath, captureBounds);
             var owned = (Bitmap)image.Clone();
-            int index = items.FindIndex(item => item.Entry.CapturedAt <= captureTime);
-            index = index < 0 ? items.Count : index;
-            items.Insert(index, (entry, owned, bytes));
-            usedBytes += bytes;
+            int index = Insert(entry, owned, bytes);
             while (items.Count > capacity || usedBytes > byteLimit) RemoveAt(items.Count - 1);
             if (index >= items.Count) return;
             if (persistent) Save(entry, owned);
@@ -150,19 +148,29 @@ internal sealed class CaptureHistory(int capacity = 20, long byteLimit = 256L * 
         foreach (var entry in storage!.ReadEntries().OrderByDescending(entry => entry.CapturedAt))
         {
             long bytes = (long)entry.Size.Width * entry.Size.Height * 4;
-            if (Expired(entry.CapturedAt) || items.Count >= capacity || bytes > byteLimit - usedBytes)
+            if (savedEntries.Contains(entry.Id)) continue;
+            if (Expired(entry.CapturedAt) || capacity <= 0 || bytes > byteLimit)
             {
                 storage.Remove(entry.Id);
                 continue;
             }
             if (storage.ReadImage(entry, byteLimit) is { } image)
             {
-                items.Add((entry, image, bytes));
+                Insert(entry, image, bytes);
                 savedEntries.Add(entry.Id);
-                usedBytes += bytes;
+                while (items.Count > capacity || usedBytes > byteLimit) RemoveAt(items.Count - 1);
             }
             else storage.Remove(entry.Id);
         }
+    }
+
+    private int Insert(HistoryEntry entry, Bitmap image, long bytes)
+    {
+        int index = items.FindIndex(item => item.Entry.CapturedAt <= entry.CapturedAt);
+        if (index < 0) index = items.Count;
+        items.Insert(index, (entry, image, bytes));
+        usedBytes += bytes;
+        return index;
     }
 
     private void Save(HistoryEntry entry, Bitmap image)

@@ -231,8 +231,7 @@ internal static class InstantCapture
         CaptureMetadata? metadata = null, bool preserveOutputs = false, Action? onDelivered = null, IReadOnlyList<Point>? capturePolygon = null,
         string? windowTitle = null, CaptureReplaySource? replaySource = null, CaptureWindowName? namingWindow = null)
     {
-        OutputDestination destination = preserveOutputs ? settings.DefaultDestination
-            : settings.DefaultDestination & (OutputDestination.Clipboard | OutputDestination.File | OutputDestination.SettingsJson);
+        OutputDestination destination = preserveOutputs ? settings.DefaultDestination : LegacyDestinations(settings.DefaultDestination);
         if (destination == OutputDestination.None) return "即時撮影の出力先がOFFです。クリップボード、ファイル保存、撮影時の設定情報のいずれかを有効にしてください。";
         string warning = "";
         var plan = new FileNamePlan(settings.FileNamePattern, capturedAt, CaptureIntent.Screenshot, Region: regionName,
@@ -261,4 +260,7 @@ internal static class InstantCapture
             replaySource: replaySource, requestFileNameForImage: requestName, useSourceForNaming: true);
         return warning + message;
     }
+
+    internal static OutputDestination LegacyDestinations(OutputDestination destination) =>
+        destination & (OutputDestination.Clipboard | OutputDestination.File | OutputDestination.SettingsJson);
 }

@@ -139,15 +139,10 @@ internal sealed partial class SettingsForm
         NotificationCorner = (notificationCorner.SelectedItem as CornerItem)?.Value ?? committed.NotificationCorner
     };
 
-    private AppSettings ReadInstantShortcuts()
+    private AppSettings ReadInstantShortcuts() => committed with
     {
-        var keys = instantKeys.Select(key => key.Value).ToArray();
-        return committed with
-        {
-            InstantShortcuts = committed.InstantShortcuts.SequenceEqual(keys) ? committed.InstantShortcuts : keys,
-            LastRecipeShortcut = lastRecipeKey.Value
-        };
-    }
+        LastRecipeShortcut = lastRecipeKey.Value
+    };
 
     private AppSettings ReadBeforeShortcuts() => committed with
     {

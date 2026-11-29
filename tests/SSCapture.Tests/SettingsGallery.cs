@@ -32,10 +32,14 @@ internal static partial class Program
         ];
         DisplayLayout[] layouts = [.. displays.Select((display, index) =>
             new DisplayLayout("sample-display-" + (index + 1), display.MonitorName!, display.Bounds, 96, 96))];
-        using var form = new SettingsForm(SampleSettings(), _ => null, _ => { },
+        ActiveCaptureMonitor[] monitors = [.. displays.Select((display, index) =>
+            new ActiveCaptureMonitor(index + 1, display.DeviceName, display.MonitorName!, display.Bounds, display.IsPrimary))];
+        using var form = new SettingsForm(SampleSettings(monitors), _ => null, _ => { },
             () => [new MicrophoneInfo("sample-microphone", "マイク（例）")],
             now: () => new DateTimeOffset(2026, 11, 22, 12, 0, 0, TimeSpan.FromHours(9)),
-            listDisplays: () => displays, regionDisplays: () => layouts, startupRegistration: new FakeStartup());
+            listDisplays: () => displays, regionDisplays: () => layouts, startupRegistration: new FakeStartup(),
+            exportSettings: _ => { }, importSettings: _ => null,
+            resetAllSettings: () => Task.FromResult<string?>(null), openSettingsDirectory: () => { });
         form.StartPosition = FormStartPosition.Manual;
         Rectangle work = Screen.PrimaryScreen!.WorkingArea;
         form.Location = work.Location;
@@ -54,12 +58,12 @@ internal static partial class Program
         return exitCode;
     }
 
-    private static AppSettings SampleSettings()
+    private static AppSettings SampleSettings(ActiveCaptureMonitor[] monitors)
     {
         string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         string Clean(string path) => !string.IsNullOrEmpty(profile) && path.StartsWith(profile, StringComparison.OrdinalIgnoreCase)
             ? SampleProfile + path[profile.Length..] : path;
-        AppSettings settings = new AppSettings().ApplyDefaults();
+        AppSettings settings = PresetSettings.CreateInitialSettings(_ => "sample-png-association", () => monitors);
         return settings with
         {
             SaveDirectory = Clean(settings.SaveDirectory),

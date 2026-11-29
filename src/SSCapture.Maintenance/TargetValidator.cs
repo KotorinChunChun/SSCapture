@@ -19,7 +19,8 @@ internal sealed class TargetValidator(
     public bool UsesSystemRegistration => readRegistration is null;
     public const string RegistryPath = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\KotorinToys.SSCapture_is1";
     public static readonly ToolDefinition Definition = new("ss-capture", "SSCapture", "SSCapture.exe", "README.md",
-        AppId: "KotorinToys.SSCapture", InstalledExecutable: "SSCapture.exe");
+        AppId: "KotorinToys.SSCapture", InstalledExecutable: "SSCapture.exe",
+        Capabilities: ["status", "show", "stop", "silent-start"]);
     // 0.1.0公式setupの配布物。0.1.1はこれらを上書きせず残す場合がある。
     static readonly PayloadFile[] Legacy010Documents =
     [
@@ -42,7 +43,16 @@ internal sealed class TargetValidator(
     public static bool IsProductRegistrationName(string name, string version) =>
         name == "SSCapture" || name == "SSCapture " + version ||
         (version is "0.1.1" or "0.1.2") && name == "SSCapture バージョン " + version;
-    public ValidatedTarget Validate(string path, bool allowLegacy, bool allowFresh)
+    public ValidatedTarget Validate(string path, bool allowLegacy, bool allowFresh) =>
+        Validate(path, allowLegacy, allowFresh, verifyDocumentation: true);
+
+    internal bool IsInstalledForStartup(string path)
+    {
+        Validate(path, allowLegacy: false, allowFresh: false, verifyDocumentation: false);
+        return true;
+    }
+
+    ValidatedTarget Validate(string path, bool allowLegacy, bool allowFresh, bool verifyDocumentation)
     {
         var root = SafeFiles.Root(path);
         var registration = CurrentRegistration();
@@ -94,9 +104,20 @@ internal sealed class TargetValidator(
             return ValidateLegacy(root, registration.Version, executableVersion, allowLegacy, definitionPath);
         var manifest = PayloadManifest.Read(manifestPath);
         if (manifest.Version != registration.Version) throw new IOException("導入済み目録の版が一致しません。");
-        manifest.Verify(root);
+        // 説明書を使用中でも予約操作に必要な実行物と設定ファイルは照合できる。
+        var filesToVerify = verifyDocumentation ? manifest : manifest with
+        {
+            Files = manifest.Files.Where(file => !IsUserDocumentation(file.Path)).ToArray()
+        };
+        filesToVerify.Verify(root);
         return new(root, registration.Version, false, false, manifest);
     }
+
+    static bool IsUserDocumentation(string path) =>
+        path.Equals("README.md", StringComparison.OrdinalIgnoreCase) ||
+        (path.Replace('\\', '/').StartsWith("docs/", StringComparison.OrdinalIgnoreCase) &&
+         (Path.GetExtension(path).Equals(".md", StringComparison.OrdinalIgnoreCase) ||
+          Path.GetExtension(path).Equals(".png", StringComparison.OrdinalIgnoreCase)));
 
     ValidatedTarget ValidateLegacy(string root, string registeredVersion, string payloadVersion, bool allowLegacy, string? definitionPath)
     {

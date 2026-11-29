@@ -40,6 +40,10 @@ internal static partial class CaptureCommandRunner
         if (outcome.Selection is not { } selection) return null;
         var chosen = outcome.OutputSettings ?? command.Settings;
         AppSettings settings = command.Settings with { IncludeCursor = chosen.IncludeCursor, ScreenshotPaddingPixels = chosen.ScreenshotPaddingPixels };
-        return CaptureTimerShot.FromSelection(selection, settings, command.InputPreset.Name);
+        if (chosen.DefaultMode == CaptureMode.Application && selection.ReplaySource is CaptureReplaySource.Windows { Isolated: true }
+            || selection.ReplaySource is CaptureReplaySource.MonitorPreset)
+            settings = settings with { DefaultMode = chosen.DefaultMode, FreezeFrame = false, LimitToStartingMonitor = false,
+                CaptureInputPreset = chosen.CaptureInputPreset, FileNamePattern = chosen.FileNamePattern };
+        return CaptureTimerShot.FromSelection(selection, settings, selection.RegionName ?? command.InputPreset.Name);
     }
 }

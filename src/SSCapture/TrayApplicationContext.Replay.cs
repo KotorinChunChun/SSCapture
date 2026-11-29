@@ -17,6 +17,18 @@ internal sealed partial class TrayApplicationContext
             AppSettings captureSettings = recipe.SettingsForReplay(settings);
             PrepareCaptureUi();
             DateTimeOffset capturedAt = DateTimeOffset.Now;
+            if (recipe.MonitorPreset is { } original)
+            {
+                var target = MonitorCaptureTarget.ResolveOriginal(original, MonitorCaptureTarget.ReadDisplays());
+                var frame = await InstantCapture.TakeWithContextAsync(target.Bounds, captureSettings);
+                using var monitorImage = frame.Image;
+                StoreStatus(await InstantCapture.DeliverAsync(monitorImage, captureSettings, capturedAt, output,
+                    regionName: captureSettings.CaptureInputPreset?.Name ?? "再撮影",
+                    captureBounds: target.Bounds,
+                    metadata: frame.Metadata, preserveOutputs: true,
+                    replaySource: new CaptureReplaySource.MonitorPreset(target), namingWindow: target.NamingWindow));
+                return;
+            }
             if (recipe.TracksWindows)
             {
                 var window = await InstantCapture.TakeReplayWindowsAsync(recipe, captureSettings);

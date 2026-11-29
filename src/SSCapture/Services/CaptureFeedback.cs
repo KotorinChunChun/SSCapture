@@ -22,7 +22,8 @@ internal interface ICaptureToast : IDisposable
     bool IsEditorMenuOpen => false;
     void SetActions(NotificationActions actions) { }
     bool TryShow(string message, bool hasFailure, NotificationCorner corner, out string? warning,
-        Action? activate = null, NotificationDisplay display = NotificationDisplay.Main, Rectangle? captureBounds = null);
+        Action? activate = null, NotificationDisplay display = NotificationDisplay.Main, Rectangle? captureBounds = null,
+        bool sharePresentation = false);
     void Hide();
 }
 
@@ -195,7 +196,7 @@ internal sealed class CaptureFeedback : IDisposable
             bool shared = result.CaptureSettings?.ShareCapturePresentation ?? settings.ShareCapturePresentation;
             var display = shared ? NotificationDisplay.Captured : settings.NotificationDisplay;
             if (!toast.TryShow(presentation.Message, presentation.HasFailure, settings.NotificationCorner, out string? error,
-                null, display, result.CaptureBounds))
+                display: display, captureBounds: result.CaptureBounds, sharePresentation: shared && !reference && !result.IsHistoryAction))
             {
                 HideForCapture();
                 Warn(error ?? "完了表示を画面取得から除外できないため、表示を中止しました。");
@@ -264,10 +265,13 @@ internal sealed class CaptureFeedback : IDisposable
         ocrCopy = operation;
         string message;
         bool failed = false;
+        bool shared = result.CaptureSettings?.ShareCapturePresentation ?? settings.ShareCapturePresentation;
+        var display = shared ? NotificationDisplay.Captured : settings.NotificationDisplay;
+        bool sharePresentation = shared && !result.IsHistoryAction;
         try
         {
-            toast?.TryShow("OCR中....", false, settings.NotificationCorner, out _, display:
-                settings.ShareCapturePresentation ? NotificationDisplay.Captured : settings.NotificationDisplay, captureBounds: result.CaptureBounds);
+            toast?.TryShow("OCR中....", false, settings.NotificationCorner, out _, display: display,
+                captureBounds: result.CaptureBounds, sharePresentation: sharePresentation);
             using var bitmap = pendingImage?.CloneImage() ?? new Bitmap(RequireSavedFile(path));
             string directory = result.CaptureSettings?.OneOcrDirectory ?? settings.OneOcrDirectory;
             message = await CaptureOcrCopy.CopyAsync(bitmap, directory, asTable, operation.Token);
@@ -286,10 +290,8 @@ internal sealed class CaptureFeedback : IDisposable
         try
         {
             toast.SetActions(shownActions with { Heading = failed ? "OCRエラー" : "OCR" });
-            bool shared = result.CaptureSettings?.ShareCapturePresentation ?? settings.ShareCapturePresentation;
-            var display = shared ? NotificationDisplay.Captured : settings.NotificationDisplay;
             if (toast.TryShow(message, failed, settings.NotificationCorner, out string? error,
-                display: display, captureBounds: result.CaptureBounds))
+                display: display, captureBounds: result.CaptureBounds, sharePresentation: sharePresentation))
             {
                 int duration = checked(settings.NotificationDurationSeconds * 1000);
                 lifetime = new NotificationLifetime(now(), duration, settings.HoldNotificationWhileApproaching);

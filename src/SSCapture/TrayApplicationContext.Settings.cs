@@ -23,7 +23,9 @@ internal sealed partial class TrayApplicationContext
                 openHistory: ShowHistory, lastRegion: recipes.LastRegion, selectInputRegion: PickRegionAsync,
                 lastOutputSettings: recipes.Current?.Settings, exportSettings: path => SettingsTransfer.Export(path, settings),
                 importSettings: ImportSettings,
-                restartAsAdministrator: LaunchBehavior.IsAdministrator() ? null : RestartAsAdministrator);
+                restartAsAdministrator: LaunchBehavior.IsAdministrator() ? null : RestartAsAdministrator,
+                resetAllSettings: ResetAllSettingsAsync,
+                openSettingsDirectory: () => OpenFolder(store.DirectoryPath, "設定フォルダ"));
             form.FormClosed += (sender, _) => { if (ReferenceEquals(sender, form)) form = null; };
             form.SetStatus(lastStatus);
         }
@@ -35,6 +37,25 @@ internal sealed partial class TrayApplicationContext
             form.WindowState = FormWindowState.Normal;
         form.Activate();
         if (settingsLink is not null) form.ShowCaptureSettings(settingsLink);
+    }
+
+    private async Task<string?> ResetAllSettingsAsync()
+    {
+        if (exiting || OperationPolicy.MustWaitToStop ||
+            Application.OpenForms.OfType<Form>().Any(window => window.Modal))
+            return "撮影・録画や確認画面を終えてから初期化してください。";
+
+        busy = true;
+        string? error;
+        try
+        {
+            error = await AllSettingsReset.ApplyAsync(store, new StartupRegistration(),
+                () => LaunchBehavior.RestartAfterReset(Path.Combine(AppContext.BaseDirectory, "SSCapture.exe")));
+        }
+        finally { busy = false; }
+        // 初期値の履歴OFFを旧インスタンスの履歴に適用せず、永続データを残したまま終了する。
+        if (error is null) ExitThread();
+        return error;
     }
 
     private string? ImportFromManagement(System.Text.Json.JsonElement payload)
@@ -162,7 +183,9 @@ internal sealed partial class TrayApplicationContext
 
     private void OpenFolder() => OpenFolder(settings.SaveDirectory);
 
-    private void OpenFolder(string directory)
+    private void OpenFolder(string directory) => OpenFolder(directory, "保存先");
+
+    private void OpenFolder(string directory, string description)
     {
         try
         {
@@ -171,7 +194,7 @@ internal sealed partial class TrayApplicationContext
         }
         catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
-            Report("保存先を開けません: " + ex.Message, true);
+            Report(description + "を開けません: " + ex.Message, true);
         }
     }
 }

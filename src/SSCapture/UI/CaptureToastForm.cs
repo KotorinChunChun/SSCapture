@@ -24,6 +24,7 @@ internal sealed class CaptureToastForm : Form, ICaptureToast
     private Font? notificationFont;
     private Font? headingFont;
     private bool hasFailure;
+    private bool sharedPresentation;
     private int displayDpi = 96;
     public Rectangle DisplayBounds => Bounds;
     public bool IsEditorMenuOpen => actionHost?.IsEditorMenuOpen == true;
@@ -32,7 +33,7 @@ internal sealed class CaptureToastForm : Form, ICaptureToast
     internal CaptureToastForm(Func<nint, CaptureProtection>? protect = null,
         Action<CaptureToastForm>? show = null, Func<(Rectangle WorkArea, int Dpi)>? location = null)
     {
-        this.protect = protect ?? ProtectNative;
+        this.protect = protect ?? (handle => ProtectNative(handle, sharedPresentation));
         this.show = show ?? ShowNative;
         nativeShow = show is null;
         this.location = location;
@@ -82,13 +83,20 @@ internal sealed class CaptureToastForm : Form, ICaptureToast
     public void SetActions(NotificationActions value) => actions = value;
 
     public bool TryShow(string text, bool hasFailure, NotificationCorner corner, out string? warning,
-        Action? activate = null, NotificationDisplay display = NotificationDisplay.Main, Rectangle? captureBounds = null)
+        Action? activate = null, NotificationDisplay display = NotificationDisplay.Main, Rectangle? captureBounds = null,
+        bool sharePresentation = false)
     {
         warning = null;
         try
         {
             // 本文は常に別プロセスまで透過。旧activate引数で透過を解除しない。
             actionHost?.Hide();
+            if (sharedPresentation != sharePresentation)
+            {
+                base.Hide();
+                protectedHandle = 0;
+                sharedPresentation = sharePresentation;
+            }
             var monitor = location?.Invoke() ?? NotificationPlacement.Current(display, captureBounds);
             displayDpi = monitor.Dpi;
             Rectangle bounds = CalculateBounds(monitor.WorkArea, monitor.Dpi, corner, Math.Clamp(text.Count(c => c == '\n') + 1, 1, 4));
@@ -239,7 +247,7 @@ internal sealed class CaptureToastForm : Form, ICaptureToast
         if (!result.Success)
         {
             protectedHandle = 0;
-            protectionWarning = result.Warning ?? "完了表示を画面取得から除外できないため、表示を中止しました。";
+            protectionWarning = result.Warning ?? "完了表示の画面取得設定を確認できないため、表示を中止しました。";
             SetLayeredWindowAttributes(Handle, 0, 0, 2);
             return false;
         }
@@ -266,16 +274,20 @@ internal sealed class CaptureToastForm : Form, ICaptureToast
     }
 
     internal static CaptureProtection CheckProtection(nint handle, Func<nint, uint, bool> set,
-        Func<nint, (bool Success, uint Affinity)> get)
+        Func<nint, (bool Success, uint Affinity)> get, bool sharePresentation = false)
     {
-        if (!set(handle, ExcludeFromCapture)) return new(false, "完了表示を画面取得から除外できないため、表示を中止しました（除外設定失敗）。");
+        const uint noExclusion = 0;
+        uint expected = sharePresentation ? noExclusion : ExcludeFromCapture;
+        string failure = sharePresentation ? "完了表示の画面取得除外を解除できないため、表示を中止しました"
+            : "完了表示を画面取得から除外できないため、表示を中止しました";
+        if (!set(handle, expected)) return new(false, failure + "（設定失敗）。");
         var actual = get(handle);
-        return actual.Success && actual.Affinity == ExcludeFromCapture ? new(true, null)
-            : new(false, "完了表示を画面取得から除外できないため、表示を中止しました（除外状態を確認できません）。");
+        return actual.Success && actual.Affinity == expected ? new(true, null)
+            : new(false, failure + "（設定状態を確認できません）。");
     }
 
-    private static CaptureProtection ProtectNative(nint handle) => CheckProtection(handle, SetWindowDisplayAffinity,
-        window => (GetWindowDisplayAffinity(window, out uint affinity), affinity));
+    private static CaptureProtection ProtectNative(nint handle, bool sharePresentation) => CheckProtection(handle, SetWindowDisplayAffinity,
+        window => (GetWindowDisplayAffinity(window, out uint affinity), affinity), sharePresentation);
 
     internal static void ShowNative(Form form)
     {

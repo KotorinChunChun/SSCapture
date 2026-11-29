@@ -20,7 +20,7 @@ internal sealed class CaptureTimerShot
     private readonly Func<Task<Frame>> take;
 
     private sealed record Frame(Bitmap Image, Rectangle Bounds, CaptureMetadata? Metadata,
-        IReadOnlyList<Point>? Polygon = null, string? WindowTitle = null, CaptureReplaySource? Source = null);
+        IReadOnlyList<Point>? Polygon = null, string? WindowTitle = null, CaptureReplaySource? Source = null, CaptureWindowName? NamingWindow = null);
 
     private CaptureTimerShot(AppSettings settings, string targetName, Func<AppSettings, Task<Frame>> take)
     {
@@ -51,7 +51,7 @@ internal sealed class CaptureTimerShot
     {
         var request = command.Request.Window!;
         var target = (resolveWindow ?? (window => window.Resolve()))(request);
-        return new(command.Settings, command.InputPreset.Name, async settings =>
+        return new(command.Settings with { DefaultMode = CaptureMode.Window }, command.InputPreset.Name, async settings =>
         {
             var frame = await (takeWindow ?? InstantCapture.TakeWindowAsync)(target, settings, true, request.ClientAreaOnly);
             return new(frame.Image, frame.Bounds, frame.Metadata, WindowTitle: frame.Title, Source: frame.Source);
@@ -66,7 +66,8 @@ internal sealed class CaptureTimerShot
         IReadOnlyList<DisplayLayout>? displays = null)
     {
         var recipe = LastCaptureRecipe.Create(0, selection.Bounds, selection.Polygon, settings,
-            displays ?? (selection.ReplaySource is CaptureReplaySource.Windows or CaptureReplaySource.Control or CaptureReplaySource.ControlGroup ? [] : RegionCoordinates.ReadDisplays()), selection.ReplaySource);
+            displays ?? (selection.ReplaySource is CaptureReplaySource.Windows or CaptureReplaySource.Control or CaptureReplaySource.ControlGroup or CaptureReplaySource.MonitorPreset
+                ? [] : RegionCoordinates.ReadDisplays()), selection.ReplaySource);
         return new(settings, name, current => TakeTrackedAsync(recipe, current));
     }
 
@@ -78,6 +79,12 @@ internal sealed class CaptureTimerShot
 
     private static async Task<Frame> TakeTrackedAsync(LastCaptureRecipe recipe, AppSettings settings)
     {
+        if (recipe.MonitorPreset is { } original)
+        {
+            var target = MonitorCaptureTarget.ResolveOriginal(original, MonitorCaptureTarget.ReadDisplays());
+            var monitorFrame = await TakeRegionAsync(target.Bounds, settings);
+            return monitorFrame with { Source = new CaptureReplaySource.MonitorPreset(target), NamingWindow = target.NamingWindow };
+        }
         if (recipe.TracksWindows)
         {
             var window = await InstantCapture.TakeReplayWindowsAsync(recipe, settings, requireOriginalWindow: true);
@@ -103,7 +110,8 @@ internal sealed class CaptureTimerShot
         bool delivered = false;
         string result = await InstantCapture.DeliverAsync(image, settings, capturedAt, output, recognize,
             regionName: targetName, captureBounds: frame.Bounds, metadata: frame.Metadata, preserveOutputs: true,
-            onDelivered: () => delivered = true, capturePolygon: frame.Polygon, windowTitle: frame.WindowTitle, replaySource: frame.Source);
+            onDelivered: () => delivered = true, capturePolygon: frame.Polygon, windowTitle: frame.WindowTitle,
+            replaySource: frame.Source, namingWindow: frame.NamingWindow);
         if (!delivered) throw new InvalidOperationException("撮影画像を出力できませんでした。");
         return result;
     }

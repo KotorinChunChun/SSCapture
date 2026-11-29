@@ -4,6 +4,38 @@ namespace SSCapture.UI;
 
 internal sealed partial class SettingsForm
 {
+    private bool resettingAll;
+
+    internal async Task ResetAllAsync(Func<bool>? confirm = null)
+    {
+        if (resetAllSettings is null || resettingAll || IsDisposed) return;
+        if (startupSettings.IsWorking)
+        {
+            SetStatus("自動起動の確認または更新が終わってから初期化してください。", true);
+            return;
+        }
+        bool accepted;
+        if (confirm is not null) accepted = confirm();
+        else
+        {
+            using var dialog = new PresetResetConfirmation("全設定");
+            accepted = dialog.ShowDialog(this) == DialogResult.OK;
+        }
+        if (!accepted) return;
+
+        resettingAll = true;
+        Enabled = false;
+        try
+        {
+            if (await resetAllSettings() is { } error && !IsDisposed) SetStatus(error, true);
+        }
+        finally
+        {
+            resettingAll = false;
+            if (!IsDisposed) Enabled = true;
+        }
+    }
+
     private void AddPageActions(TabPage page)
     {
         var actions = new FlowLayoutPanel { Name = "PageResetActions", Dock = DockStyle.Bottom,
@@ -133,7 +165,6 @@ internal sealed partial class SettingsForm
                 break;
             case "即時撮影キー":
                 lastRecipeKey.Value = committed.LastRecipeShortcut;
-                for (int index = 0; index < instantKeys.Length; index++) instantKeys[index].Value = committed.InstantShortcuts[index];
                 break;
             case FirstPointTab:
                 captureBeforeKeys.ResetDraft(committed.CaptureBeforeKeys, committed.CaptureMouse);
@@ -181,20 +212,20 @@ internal sealed partial class SettingsForm
                 var rows = PresetCaptureShortcut.Migrate(defaults).PresetCaptureShortcuts!;
                 var fixedShortcut = PresetCaptureShortcut.FindDefaultFixedAssignment(committed with
                 {
-                    PresetCaptureShortcuts = rows, InstantShortcuts = [], LastRecipeShortcut = ""
+                    PresetCaptureShortcuts = rows, LastRecipeShortcut = ""
                 });
                 if (fixedShortcut is not null) rows = [.. rows, fixedShortcut];
                 rows = PresetSettings.WithOcrShortcuts(committed, rows);
+                rows = PresetSettings.WithMonitorShortcuts(committed, rows, MonitorCaptureTarget.ReadDisplays());
                 HotkeyBinding.ValidateSettings(committed with { PresetCaptureShortcuts = rows });
                 presetShortcutEditor.LoadRows(rows);
                 break;
             case "即時撮影キー":
                 HotkeyBinding.ValidateSettings(committed with
                 {
-                    LastRecipeShortcut = defaults.LastRecipeShortcut, InstantShortcuts = defaults.InstantShortcuts
+                    LastRecipeShortcut = defaults.LastRecipeShortcut
                 });
                 lastRecipeKey.Value = defaults.LastRecipeShortcut;
-                for (int index = 0; index < instantKeys.Length; index++) instantKeys[index].Value = defaults.InstantShortcuts[index];
                 break;
             case FirstPointTab:
                 captureBeforeKeys.ResetDraft(defaults.CaptureBeforeKeys, defaults.CaptureMouse);
@@ -216,14 +247,19 @@ internal sealed partial class SettingsForm
             MinimizeBox = MaximizeBox = ShowInTaskbar = false;
 
             var content = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(16) };
-            content.Controls.Add(new Label { AutoSize = true, Text = category == "外部アプリ"
-                ? "標準の外部アプリを初期値に戻して保存します。\n利用者が追加したアプリと既定の指定は保持します。"
-                : $"「{category}」の標準プリセットを初期値に戻して保存します。\n自作プリセットは保持します。" });
+            content.Controls.Add(new Label { AutoSize = true, Text = category switch
+            {
+                "全設定" => "自作プリセット、登録した外部アプリ、キー割り当てを含め、すべての設定を初期化して再起動します。\n"
+                    + "SSCapture単体の自動起動をOFFにします。KotorinToys経由の自動起動、撮影ファイル、保存済み履歴は保持します。",
+                "外部アプリ" => "標準の外部アプリを初期値に戻して保存します。\n利用者が追加したアプリと既定の指定は保持します。",
+                _ => $"「{category}」の標準プリセットを初期値に戻して保存します。\n自作プリセットは保持します。"
+            } });
             var buttons = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Fill, WrapContents = false };
             var cancel = MakeButton("キャンセル", "CancelResetSettingsPage", ButtonRole.Neutral);
             cancel.Width = 120;
             cancel.DialogResult = DialogResult.Cancel;
-            var reset = MakeButton("初期設定に戻す", "ConfirmResetSettingsPage", ButtonRole.Primary);
+            var reset = MakeButton(category == "全設定" ? "初期化して再起動" : "初期設定に戻す", "ConfirmResetSettingsPage",
+                category == "全設定" ? ButtonRole.Danger : ButtonRole.Primary);
             reset.Width = 168;
             reset.DialogResult = DialogResult.OK;
             buttons.Controls.AddRange([reset, cancel]);

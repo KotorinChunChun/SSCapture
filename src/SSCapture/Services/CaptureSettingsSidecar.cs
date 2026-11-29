@@ -29,7 +29,9 @@ internal static class CaptureSettingsSidecar
             {
                 Mode = source switch
                 {
+                    CaptureReplaySource.Windows when settings.DefaultMode == CaptureMode.Application => CaptureMode.Application,
                     CaptureReplaySource.Windows or CaptureReplaySource.Control or CaptureReplaySource.ControlGroup => CaptureMode.Window,
+                    CaptureReplaySource.MonitorPreset => CaptureMode.Monitor,
                     CaptureReplaySource.Monitors => CaptureMode.FullScreen,
                     CaptureReplaySource.Scroll => CaptureMode.Scroll,
                     _ when polygon is not null => CaptureMode.Freeform,
@@ -39,7 +41,12 @@ internal static class CaptureSettingsSidecar
                 CaptureBounds = ToPixels(captureBounds),
                 OutputSize = outputSize is Size size ? new PixelSize(size.Width, size.Height) : null,
                 Polygon = polygon?.Select(PixelPoint.From).ToArray(),
-                MonitorBounds = (source as CaptureReplaySource.Monitors)?.Bounds.Select(PixelBounds.From).ToArray(),
+                MonitorBounds = source switch
+                {
+                    CaptureReplaySource.MonitorPreset monitor => new[] { PixelBounds.From(monitor.Target.Bounds) },
+                    CaptureReplaySource.Monitors monitors => monitors.Bounds.Select(PixelBounds.From).ToArray(),
+                    _ => null
+                },
                 IsolatedWindow = source switch
                 {
                     CaptureReplaySource.Windows window => window.Isolated,

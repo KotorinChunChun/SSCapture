@@ -222,7 +222,9 @@ internal static partial class Program
             Equal("★ ペイント", list.Rows[0].Cells[0].Value);
             Equal("別のアプリ", list.Rows[1].Cells[0].Value);
             Equal(paint.Id, saved!.SelectedImageEditorId);
-            Equal(2, saved.ImageEditors.Length);
+            bool snippingToolAvailable = PngEditorAssociation.Find(ExternalApplicationLaunch.SnippingToolPng) is not null;
+            Equal(snippingToolAvailable ? 3 : 2, saved.ImageEditors.Length);
+            if (snippingToolAvailable) Equal("Snipping Tool", list.Rows[2].Cells[0].Value);
             Equal(other.Id, list.SelectedRows[0].Tag is ExternalApplication selected ? selected.Id : null);
         });
         Run("外部アプリを削除して隣へ移ると再選択せず複製と削除ができる", () =>

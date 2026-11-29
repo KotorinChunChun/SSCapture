@@ -6,6 +6,9 @@ internal sealed record PresetCaptureShortcut(string Key, string? InputPresetId =
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool SelectRangeWithDefaultInput { get; init; }
 
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool LegacyMonitorOutput { get; init; }
+
     internal string IntentLabel => Intent == CaptureIntent.Recording ? "録画" : "静止画";
     internal string Label(int index) => $"{IntentLabel}の割り当て {index + 1}（{KeyDisplay.Binding(Key)}）";
     internal bool UsesNormalSelection => Intent == CaptureIntent.Screenshot && InputPresetId is null && SelectRangeWithDefaultInput;
@@ -56,20 +59,63 @@ internal sealed record PresetCaptureShortcut(string Key, string? InputPresetId =
         return used.Any(value => HotkeyBinding.Parse(value) == HotkeyBinding.Parse(key)) ? null : new(key, preset.Id);
     }
 
+    internal static AppSettings MigrateMonitorShortcuts(AppSettings settings)
+    {
+        if (settings.InstantShortcuts is not { Length: 10 })
+            throw new ArgumentException("即時撮影のショートカットはディスプレイ1～10の10件を指定してください。");
+        if (settings.InstantShortcuts.All(string.IsNullOrWhiteSpace)) return settings;
+        var inputs = settings.SavedRegions.ToList();
+        var rows = settings.PresetCaptureShortcuts!.ToList();
+        for (int index = 0; index < settings.InstantShortcuts.Length; index++)
+        {
+            if (HotkeyBinding.Parse(settings.InstantShortcuts[index]) is not { } key) continue;
+            var template = PresetSettings.MonitorInput(index + 1);
+            var input = inputs.FirstOrDefault(region => region.Mode == CaptureMode.Monitor &&
+                region.BuiltInKey == template.BuiltInKey && region.Monitor == template.Monitor);
+            if (input is null)
+            {
+                input = template with
+                {
+                    Id = PresetSettings.UniqueId(template.Id, inputs.Select(region => region.Id)),
+                    Name = PresetSettings.UniqueName(template.Name, inputs.Select(region => region.Name)),
+                    BuiltInKey = inputs.Any(region => region.BuiltInKey == template.BuiltInKey) ? null : template.BuiltInKey
+                };
+                inputs.Add(input);
+            }
+            rows.Add(new(key.ToString(), input.Id) { LegacyMonitorOutput = true });
+        }
+        return settings with
+        {
+            SavedRegions = inputs.ToArray(), PresetCaptureShortcuts = rows.ToArray(),
+            InstantShortcuts = Enumerable.Repeat("", 10).ToArray()
+        };
+    }
+
     private static PresetCaptureShortcut Normalize(PresetCaptureShortcut row, int index)
     {
         try
         {
             if (HotkeyBinding.Parse(row?.Key) is not { } key)
                 throw new ArgumentException("ショートカットキーを指定してください。");
-            return row! with { Key = key.ToString(), LegacyInstantOutput = row.Intent == CaptureIntent.Screenshot &&
-                !row.UsesNormalSelection && row.OutputPresetId is null && row.LegacyInstantOutput };
+            return row! with
+            {
+                Key = key.ToString(),
+                LegacyInstantOutput = row.Intent == CaptureIntent.Screenshot &&
+                    !row.UsesNormalSelection && row.OutputPresetId is null && row.LegacyInstantOutput,
+                LegacyMonitorOutput = row.Intent == CaptureIntent.Screenshot && row.InputPresetId is not null &&
+                    row.OutputPresetId is null && row.LegacyMonitorOutput
+            };
         }
         catch (ArgumentException ex)
         {
             throw new ArgumentException($"プリセット撮影 {index + 1}: {ex.Message}", ex);
         }
     }
+
+    internal int? LegacyMonitorNumber(SavedRegion input) =>
+        LegacyMonitorOutput && Intent == CaptureIntent.Screenshot && OutputPresetId is null &&
+        input.Mode == CaptureMode.Monitor && input.Monitor is { Number: >= 1 and <= 10, HardwareId: null }
+            ? input.Monitor.Number : null;
 
     internal static string? ReferenceError(PresetCaptureShortcut[] rows, string id, bool input)
     {

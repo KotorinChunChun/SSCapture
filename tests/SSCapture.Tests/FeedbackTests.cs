@@ -64,6 +64,33 @@ internal static partial class Program
             Equal(NotificationDisplay.Display3, toast.Display);
         });
 
+        Run("完了通知の本文と操作窓は撮影ごとの配信設定でWDAを切り替える", () =>
+        {
+            using var form = new CaptureToastForm(show: _ => { }, location: () => (new Rectangle(0, 0, 1000, 800), 96));
+            using var feedback = new CaptureFeedback(createToast: () => form, sound: new FakeCompletionSound(), timer: new FakeFeedbackTimer());
+            var settings = new AppSettings();
+            var result = new CaptureDelivery(CaptureIntent.Screenshot, OutputDestination.File, OutputDestination.None,
+                SavedPath: "sample.png", CaptureBounds: new(50, 50, 100, 100));
+            nint bodyHandle = 0, actionHandle = 0;
+            foreach (bool shared in new[] { false, true, false })
+            {
+                feedback.Notify(result with { CaptureSettings = settings with { ShareCapturePresentation = shared } },
+                    settings with { ShareCapturePresentation = !shared });
+                var host = (ToastActionForm?)typeof(CaptureToastForm).GetField("actionHost", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form);
+                Check(host is not null, "操作窓を準備できませんでした。");
+                bodyHandle = bodyHandle == 0 ? form.Handle : bodyHandle;
+                actionHandle = actionHandle == 0 ? host!.Handle : actionHandle;
+                Equal(bodyHandle, form.Handle);
+                Equal(actionHandle, host!.Handle);
+                foreach (nint handle in new[] { bodyHandle, actionHandle })
+                {
+                    Check(FeedbackNative.GetWindowDisplayAffinity(handle, out uint affinity), "WDAを読み戻せません。");
+                    Equal(shared ? 0u : 0x11u, affinity);
+                    Check(!FeedbackNative.IsWindowVisible(handle), "隔離検証中に通知が表示されました。");
+                }
+            }
+        });
+
         Run("保存通知だけにクリック先を付け最新パスを1回開く", () =>
         {
             var toast = new FakeCaptureToast(); var sound = new FakeCompletionSound(); var timer = new FakeFeedbackTimer();
@@ -335,7 +362,8 @@ internal static partial class Program
         internal Rectangle? CaptureBounds;
         internal string Message = "";
         public bool TryShow(string message, bool hasFailure, NotificationCorner corner, out string? warning,
-            Action? activate = null, NotificationDisplay display = NotificationDisplay.Main, Rectangle? captureBounds = null)
+            Action? activate = null, NotificationDisplay display = NotificationDisplay.Main, Rectangle? captureBounds = null,
+            bool sharePresentation = false)
         { Shows++; Message = message; Visible = Allow; Activate = activate; Display = display; CaptureBounds = captureBounds; warning = Allow ? null : "除外を確認できません"; return Allow; }
         public void Hide() { Visible = false; Activate = null; Actions = null; }
         public void Dispose() { Disposed = true; Visible = false; }

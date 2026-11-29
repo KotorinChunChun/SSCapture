@@ -20,7 +20,9 @@ internal sealed partial class TrayApplicationContext
         try
         {
             var capture = ResolvedPresetCapture.Resolve(settings, row.InputPresetId, row.OutputPresetId, row.LegacyInstantOutput);
-            if (row.UsesDirectCapture(capture.Input))
+            if (row.LegacyMonitorNumber(capture.Input) is int number)
+                await TakeInstantAsync(number);
+            else if (row.UsesDirectCapture(capture.Input))
             {
                 if (capture.Settings.DefaultDestination == OutputDestination.None)
                     throw new ArgumentException("出力先がすべてOFFです。出力プリセットを確認してください。");
@@ -49,11 +51,13 @@ internal sealed partial class TrayApplicationContext
             ResolvedPresetCapture.Resolve(settings, row.InputPresetId, row.OutputPresetId, row.LegacyInstantOutput)));
         foreach (var group in rows.GroupBy(entry => (entry.Row.Intent, InputId: entry.Preset.Input.Id,
             OutputId: entry.Preset.Output.Id, entry.Preset.LegacyInstantOutput,
-            Direct: entry.Row.UsesDirectCapture(entry.Preset.Input), Normal: entry.Row.UsesNormalSelection)))
+            Direct: entry.Row.UsesDirectCapture(entry.Preset.Input), Normal: entry.Row.UsesNormalSelection,
+            LegacyMonitor: entry.Row.LegacyMonitorNumber(entry.Preset.Input) is not null)))
         {
             var (row, preset) = group.First();
             presetCaptureMenu.DropDownItems.Add(new ToolStripMenuItem(
-                $"{row.IntentLabel}  {preset.Input.Name} → {preset.Output.Name}", null, (_, _) => _ = TakePresetCaptureAsync(row))
+                $"{row.IntentLabel}  {preset.Input.Name} → {(group.Key.LegacyMonitor ? "従来の即時出力" : preset.Output.Name)}",
+                null, (_, _) => _ = TakePresetCaptureAsync(row))
             {
                 ShortcutKeyDisplayString = TrayMenuShortcuts.Format(group.Select(entry => entry.Row.Key))
             });

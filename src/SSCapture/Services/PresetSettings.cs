@@ -9,6 +9,7 @@ internal static class PresetSettings
     internal const string InitialWindowKey = "initial-input-window";
     internal const string InitialFixedKey = "initial-input-fixed";
     internal const string DefaultFixedShortcutPresetKey = "initial-input-fixed-800-600";
+    private const string MonitorKeyPrefix = "initial-input-monitor-";
     internal const int InitialFixedWidth = 960;
     internal const int InitialFixedHeight = 540;
     internal static Size InitialFixedSize => new(InitialFixedWidth, InitialFixedHeight);
@@ -60,6 +61,7 @@ internal static class PresetSettings
     private static AppSettings CompletePresets(AppSettings settings, bool newAssignments)
     {
         settings = PresetCaptureShortcut.Migrate(UpgradeFixedSizes(UpgradePresets(settings)));
+        settings = PresetCaptureShortcut.MigrateMonitorShortcuts(settings);
         if (newAssignments && PresetCaptureShortcut.FindDefaultFixedAssignment(settings) is { } assignment)
             settings = settings with { PresetCaptureShortcuts = [..settings.PresetCaptureShortcuts!, assignment] };
         if (settings.PresetSchemaVersion >= 6) return settings;
@@ -250,6 +252,45 @@ internal static class PresetSettings
         outputs.Insert(0, standardOutput);
         return settings with { PresetSchemaVersion = 1, SavedRegions = inputs.ToArray(), CapturePresets = outputs.ToArray() };
     }
+    internal static AppSettings CreateInitialSettings(Func<ExternalApplicationLaunch, string?>? findAssociation = null,
+        Func<IReadOnlyList<ActiveCaptureMonitor>>? readDisplays = null)
+    {
+        var settings = StandardRegistrationReset.RestoreExternalApplications(new AppSettings().ApplyDefaults(), findAssociation);
+        var monitors = (readDisplays ?? MonitorCaptureTarget.ReadDisplays)();
+        settings = settings with { SavedRegions = [.. settings.SavedRegions, .. monitors.Select(display => MonitorInput(display.Number))] };
+        return settings with { PresetCaptureShortcuts = WithMonitorShortcuts(settings, settings.PresetCaptureShortcuts!, monitors) };
+    }
+
+    internal static SavedRegion MonitorInput(int number)
+    {
+        string id = MonitorKeyPrefix + number;
+        return SavedRegion.FromSettings($"モニター {number}", new AppSettings { DefaultMode = CaptureMode.Monitor }) with
+        {
+            Id = id, BuiltInKey = id, Monitor = new MonitorCaptureTarget(number)
+        };
+    }
+
+    internal static PresetCaptureShortcut[] WithMonitorShortcuts(AppSettings settings, PresetCaptureShortcut[] existing,
+        IReadOnlyList<ActiveCaptureMonitor> monitors)
+    {
+        if (settings.CapturePresets.FirstOrDefault(preset => preset.BuiltInKey == InitialFileOutputKey) is not { } output)
+            return existing;
+        var rows = existing.ToList();
+        var used = rows.Select(row => row.Key).Concat(settings.InstantShortcuts).Append(settings.LastRecipeShortcut)
+            .Select(HotkeyBinding.Parse).ToHashSet();
+        foreach (var display in monitors.Where(display => display.Number is >= 1 and <= 10))
+        {
+            string key = MonitorShortcutKey(display.Number);
+            if (settings.SavedRegions.FirstOrDefault(region => region.BuiltInKey == MonitorKeyPrefix + display.Number &&
+                region.Mode == CaptureMode.Monitor && region.Monitor?.Number == display.Number) is { } input &&
+                used.Add(HotkeyBinding.Parse(key)))
+                rows.Add(new(key, input.Id, output.Id));
+        }
+        return rows.ToArray();
+    }
+
+    internal static string MonitorShortcutKey(int number) => $"Win+Shift+{number % 10}";
+
     internal static AppSettings ApplyDefaults(this AppSettings settings)
     {
         settings = settings.EnsurePresets();

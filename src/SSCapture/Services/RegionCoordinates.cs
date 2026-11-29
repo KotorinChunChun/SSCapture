@@ -162,6 +162,20 @@ internal static class RegionCoordinates
         return null;
     }
 
+    internal static string? ReadMonitorInterface(string deviceName)
+    {
+        string? found = null;
+        for (uint index = 0; index < 256; index++)
+        {
+            var device = new DisplayDevice { Size = Marshal.SizeOf<DisplayDevice>() };
+            if (!EnumDisplayDevices(deviceName, index, ref device, 1 /* EDD_GET_DEVICE_INTERFACE_NAME */)) break;
+            if ((device.StateFlags & 1 /* DISPLAY_DEVICE_ACTIVE */) == 0) continue;
+            if (found is not null || string.IsNullOrWhiteSpace(device.DeviceId)) return null;
+            found = device.DeviceId;
+        }
+        return found;
+    }
+
     internal static IReadOnlyList<DisplayLayout> ReadDisplays()
     {
         List<DisplayLayout> result = [];

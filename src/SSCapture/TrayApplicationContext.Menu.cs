@@ -15,6 +15,10 @@ internal sealed partial class TrayApplicationContext
                 item.Dispose();
 
             var displays = InstantCapture.ReadDisplays();
+            var legacyKeys = (settings.PresetCaptureShortcuts ?? []).Select(row => (Row: row,
+                Input: settings.SavedRegions.FirstOrDefault(region => region.Id == row.InputPresetId)))
+                .Where(entry => entry.Input is not null)
+                .ToLookup(entry => entry.Row.LegacyMonitorNumber(entry.Input!), entry => entry.Row.Key);
             for (int index = 0; index < displays.Count; index++)
             {
                 DisplayTarget display = displays[index];
@@ -23,7 +27,7 @@ internal sealed partial class TrayApplicationContext
                     $"画面{number}{(display.IsPrimary ? "（主）" : "")}（{display.Bounds.Width}×{display.Bounds.Height}）",
                     null, (_, _) => Post(() => _ = TakeInstantAsync(number, display)))
                 {
-                    ShortcutKeyDisplayString = TrayMenuShortcuts.Format([settings.InstantShortcuts.ElementAtOrDefault(index)])
+                    ShortcutKeyDisplayString = TrayMenuShortcuts.Format(legacyKeys[number])
                 });
             }
 

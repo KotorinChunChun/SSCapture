@@ -16,6 +16,7 @@ internal sealed class LastCaptureRecipe
     internal bool TracksWindows => windows is not null;
     internal bool RequiresScroll { get; }
     internal bool TracksMonitors => monitors is not null;
+    internal ActiveCaptureMonitor? MonitorPreset { get; }
     internal bool UseIsolatedWindow { get; }
     internal bool TracksControl { get; }
     internal ControlIdentity? ControlIdentity { get; }
@@ -43,6 +44,7 @@ internal sealed class LastCaptureRecipe
         this.region = region;
         Bounds = bounds;
         RequiresScroll = source is CaptureReplaySource.Scroll;
+        MonitorPreset = (source as CaptureReplaySource.MonitorPreset)?.Target;
         if (source is CaptureReplaySource.Windows selected)
         {
             windows = selected.Targets.Select(window => new CaptureWindowIdentity(window, processStart(window.ProcessId))).ToArray();

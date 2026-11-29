@@ -11,6 +11,7 @@ internal sealed class StartupSettingsControl : UserControl
     bool working;
     internal event EventHandler? DraftChanged;
     internal bool HasDraft => !working && current?.CanChange == true && enabled.Checked != current.Enabled;
+    internal bool IsWorking => working;
 
     internal StartupSettingsControl(IStartupRegistration registration)
     {

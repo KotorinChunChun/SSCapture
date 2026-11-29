@@ -86,6 +86,7 @@ internal sealed class CaptureContextMenu : ContextMenuStrip
             var parent = Menu("撮影モード", "CaptureModeMenu", range.DropDownItems);
             foreach (var value in Enum.GetValues<CaptureMode>())
             {
+                if (value is CaptureMode.Application or CaptureMode.Monitor) continue;
                 if (value == CaptureMode.Scroll && (!allowScroll || editing is { Screenshot: false })) continue;
                 var item = Item(UI.SettingsForm.ModeName(value), "Mode" + value, () => changeMode(value), parent.DropDownItems);
                 item.Tag = value; modes[value] = item;
@@ -95,7 +96,8 @@ internal sealed class CaptureContextMenu : ContextMenuStrip
         {
             var parent = inputPresetsMenu;
             foreach (var preset in inputPresets ?? [])
-                if (preset.Mode != CaptureMode.Scroll || allowScroll && editing is not { Screenshot: false })
+                if ((preset.Mode != CaptureMode.Scroll || allowScroll && editing is not { Screenshot: false })
+                    && (preset.Mode is not (CaptureMode.Application or CaptureMode.Monitor) || editing is not { Screenshot: false }))
                     Item(preset.Name, preset.Id, () => applyInputPreset(preset), parent.DropDownItems);
             EmptyHint(parent);
         }

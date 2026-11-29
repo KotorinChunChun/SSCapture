@@ -19,15 +19,9 @@ try
     var validator = new TargetValidator();
     if (operation is "startup-status" or "startup-enable" or "startup-disable")
     {
-        var tool = TargetValidator.Definition with { Capabilities = ["status", "show", "stop", "silent-start"] };
-        bool InstalledHere()
-        {
-            validator.Validate(root, false, false);
-            var installed = new InstallationDetector().Detect(tool);
-            return installed.State == "導入済み" && string.Equals(installed.Directory, root, StringComparison.OrdinalIgnoreCase);
-        }
+        var tool = TargetValidator.Definition;
         var startup = new StandaloneStartup(new(HostSettingsStore.DefaultDirectory), new TaskSchedulerGateway(), tool,
-            Path.Combine(root, "SSCapture.exe"), InstalledHere);
+            Path.Combine(root, "SSCapture.exe"), () => validator.IsInstalledForStartup(root));
         if (operation == "startup-status")
             Console.WriteLine(JsonSerializer.Serialize(startup.State(), SafeFiles.Json));
         else

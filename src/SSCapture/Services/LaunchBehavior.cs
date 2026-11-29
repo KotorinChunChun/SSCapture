@@ -7,8 +7,30 @@ namespace SSCapture.Services;
 internal static class LaunchBehavior
 {
     internal const string AdministratorHandoff = "--administrator-handoff";
+    internal const string ResetHandoff = "--settings-reset-handoff";
 
     internal static bool IsAdministratorHandoff(string[] args) => args is [AdministratorHandoff];
+    internal static bool IsResetHandoff(string[] args) => args is [ResetHandoff];
+
+    internal static string? RestartAfterReset(string executable)
+    {
+        try
+        {
+            using var child = StartResetProcess(executable);
+            return child is null ? "SSCaptureを再起動できませんでした。" : null;
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
+        {
+            return "SSCaptureを再起動できませんでした。 " + ex.Message;
+        }
+    }
+
+    private static Process? StartResetProcess(string executable)
+    {
+        var request = new ProcessStartInfo(executable) { WorkingDirectory = Path.GetDirectoryName(executable)! };
+        request.ArgumentList.Add(ResetHandoff);
+        return Process.Start(request);
+    }
 
     internal static bool RequestsAdministrator(string[] args, bool enabled) =>
         enabled && (args is [] or ["--settings"]);

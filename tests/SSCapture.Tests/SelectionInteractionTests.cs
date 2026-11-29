@@ -453,8 +453,8 @@ internal static partial class Program
             {
                 var modeMenu = (ToolStripMenuItem)session.SelectionMenu.Command("CaptureModeMenu")!;
                 var modes = modeMenu.DropDownItems.Cast<ToolStripMenuItem>().Select(item => (CaptureMode)item.Tag!);
-                Check(modes.SequenceEqual(Enum.GetValues<CaptureMode>().Where(mode => mode != CaptureMode.Scroll)),
-                    "録画には静止画専用のスクロール撮影を出さない");
+                Check(modes.SequenceEqual(Enum.GetValues<CaptureMode>().Where(mode => mode is not (CaptureMode.Scroll or CaptureMode.Application or CaptureMode.Monitor))),
+                    "録画の一時モードに静止画用のモードを出さない");
                 ((ToolStripMenuItem)modeMenu.DropDownItems.Cast<ToolStripMenuItem>().Single(i => (CaptureMode)i.Tag! == CaptureMode.Window)).PerformClick();
                 Equal(CaptureMode.Window, session.Mode);
                 session.MoveTo(new(-100, 20)); Equal(SelectionTestMonitors[0], session.Selection);

@@ -74,6 +74,7 @@ internal static class Program
     private static void RunResident(string[] args)
     {
         bool handoff = Services.LaunchBehavior.IsAdministratorHandoff(args);
+        bool resetHandoff = Services.LaunchBehavior.IsResetHandoff(args);
         if (handoff && !Services.LaunchBehavior.IsAdministrator()) return;
         bool showSettings = Services.LaunchBehavior.ShowSettings(args);
         Mutex mutex;
@@ -82,7 +83,7 @@ internal static class Program
         using (mutex)
         {
             bool firstInstance;
-            try { firstInstance = mutex.WaitOne(handoff ? TimeSpan.FromSeconds(10) : TimeSpan.Zero); }
+            try { firstInstance = mutex.WaitOne(handoff || resetHandoff ? TimeSpan.FromSeconds(10) : TimeSpan.Zero); }
             catch (AbandonedMutexException) { firstInstance = true; }
             if (!firstInstance)
             {

@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 
 namespace SSCapture.Services;
 
-internal sealed class SettingsStore(string path)
+internal sealed class SettingsStore(string path, Func<ExternalApplicationLaunch, string?>? findAssociation = null)
 {
     internal static readonly JsonSerializerOptions Options = new()
     {
@@ -20,6 +20,8 @@ internal sealed class SettingsStore(string path)
     private static readonly JsonSerializerOptions StrictReadOptions = new(Options) { RespectNullableAnnotations = true };
     private readonly string filePath = Path.GetFullPath(path);
 
+    internal string DirectoryPath => Path.GetDirectoryName(filePath)!;
+
     public AppSettings Load(out string? warning)
     {
         warning = null;
@@ -28,8 +30,8 @@ internal sealed class SettingsStore(string path)
             using var document = JsonDocument.Parse(File.ReadAllText(filePath, Encoding.UTF8));
             return ReadSettings(document.RootElement);
         }
-        catch (FileNotFoundException) { return new AppSettings().ApplyDefaults(); }
-        catch (DirectoryNotFoundException) { return new AppSettings().ApplyDefaults(); }
+        catch (FileNotFoundException) { return InitialSettings(); }
+        catch (DirectoryNotFoundException) { return InitialSettings(); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException or NotSupportedException or FormatException or InvalidOperationException)
         {
             warning = $"設定を読み込めないため既定値で起動しました。元の設定ファイルは保持されています。{Environment.NewLine}{ex.Message}";
@@ -52,6 +54,8 @@ internal sealed class SettingsStore(string path)
         // 保存済み設定で省略されていた撮影履歴は、当時の初期値ONを維持する。
         if (!root.TryGetProperty(nameof(AppSettings.KeepHistory), out _))
             settings = settings with { KeepHistory = true };
+        if (!root.TryGetProperty(nameof(AppSettings.ShowCrosshairGuide), out _))
+            settings = settings with { ShowCrosshairGuide = false };
         if (!root.TryGetProperty(nameof(AppSettings.NotificationDurationSeconds), out _)
             && root.TryGetProperty(nameof(AppSettings.ShowCaptureNotification), out var showNotification)
             && showNotification.ValueKind == JsonValueKind.False)
@@ -68,7 +72,9 @@ internal sealed class SettingsStore(string path)
                 settings = settings with { ScreenshotShortcut1 = "", ScreenshotShortcut2 = "", RecordingShortcut1 = "", RecordingShortcut2 = "", InstantShortcuts = Enumerable.Repeat("", 10).ToArray() };
             settings = settings with { SchemaVersion = 2 };
         }
-        if (!root.TryGetProperty(nameof(AppSettings.InstantShortcuts), out _))
+        if (!root.TryGetProperty(nameof(AppSettings.InstantShortcuts), out _) &&
+            !(root.TryGetProperty("ShortcutEnabled", out var shortcutEnabled) && shortcutEnabled.ValueKind == JsonValueKind.False
+                && (!root.TryGetProperty("SchemaVersion", out var shortcutVersion) || shortcutVersion.GetInt32() < 2)))
         {
             // Preserve existing custom keys when adding the new default slots.
             var keys = PresetCaptureShortcut.LegacySlots(settings).Select(slot => (string?)slot.Key)
@@ -76,7 +82,11 @@ internal sealed class SettingsStore(string path)
                     : settings.SavedRegions?.Select(region => region?.Shortcut) ?? [])
                 .Append(settings.LastRecipeShortcut);
             var existing = keys.Select(HotkeyBinding.Parse).Where(binding => binding is not null).ToHashSet();
-            settings = settings with { InstantShortcuts = settings.InstantShortcuts.Select(key => existing.Contains(HotkeyBinding.Parse(key)) ? "" : key).ToArray() };
+            settings = settings with
+            {
+                InstantShortcuts = Enumerable.Range(1, 10).Select(PresetSettings.MonitorShortcutKey)
+                    .Select(key => existing.Contains(HotkeyBinding.Parse(key)) ? "" : key).ToArray()
+            };
         }
         if (!root.TryGetProperty("SchemaVersion", out var editorVersion) || editorVersion.GetInt32() < 3)
             settings = settings.MigrateEditors();
@@ -136,6 +146,21 @@ internal sealed class SettingsStore(string path)
     }
 
     public void Save(AppSettings settings) => Save(settings, import: false);
+
+    internal AppSettings InitialSettings() => PresetSettings.CreateInitialSettings(findAssociation);
+
+    internal byte[]? ReadOriginal()
+    {
+        try { return File.ReadAllBytes(filePath); }
+        catch (FileNotFoundException) { return null; }
+        catch (DirectoryNotFoundException) { return null; }
+    }
+
+    internal void RestoreOriginal(byte[]? bytes)
+    {
+        if (bytes is null) File.Delete(filePath);
+        else AtomicFile.Write(filePath, stream => stream.Write(bytes));
+    }
 
     internal void Import(AppSettings settings) => Save(settings, import: true);
 

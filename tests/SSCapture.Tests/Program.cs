@@ -162,7 +162,14 @@ internal static partial class Program
         if (args is ["--frozen-capture-tests"])
         { FrozenCaptureTests(); Console.WriteLine($"RESULT: {passed} passed, {failed} failed"); return failed == 0 ? 0 : 1; }
         if (args is ["--frozen-capture-benchmark"]) return FrozenCaptureBenchmark();
-        Run("6つの撮影モード", () => Equal(6, Enum.GetValues<CaptureMode>().Length));
+        Run("既存の6つの撮影モードの保存値を保持し末尾にアプリとモニター指定を追加", () =>
+        {
+            Equal(8, Enum.GetValues<CaptureMode>().Length);
+            Equal(CaptureMode.FixedRegion, (CaptureMode)4);
+            Equal(CaptureMode.Scroll, (CaptureMode)5);
+            Equal(CaptureMode.Application, (CaptureMode)6);
+            Equal(CaptureMode.Monitor, (CaptureMode)7);
+        });
         ScrollTests();
         PinnedImageTests();
         CaptureCommandTests();

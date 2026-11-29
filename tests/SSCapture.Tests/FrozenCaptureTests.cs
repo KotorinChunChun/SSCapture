@@ -8,6 +8,55 @@ internal static partial class Program
 {
     private static void FrozenCaptureTests()
     {
+        Run("画面固定の複数コントロールは開始時の隙間を含むPNGになり再撮影対象も保持する", () =>
+        {
+            Rectangle desktop = new(-60, -20, 100, 80), left = new(-45, 0, 12, 9), right = new(2, 4, 12, 11);
+            Rectangle bounds = Rectangle.Union(left, right);
+            CaptureWindow window = new(desktop, "撮影対象", 1, 1, 1);
+            var targets = new FrozenCaptureTargets([new(window, desktop, true, false)]);
+            foreach (bool isolated in new[] { false, true })
+            {
+                var frame = Frame(desktop, [desktop], Color.DarkOrange, targets);
+                Size offset = new(-desktop.X, -desktop.Y);
+                using (var graphics = Graphics.FromImage(frame.Image))
+                {
+                    graphics.FillRectangle(Brushes.Blue, new Rectangle(left.Location + offset, left.Size));
+                    graphics.FillRectangle(Brushes.Red, new Rectangle(right.Location + offset, right.Size));
+                }
+                Point gap = new(-20, 6);
+                frame.Image.SetPixel(gap.X - desktop.X, gap.Y - desktop.Y, Color.Lime);
+                int liveReads = 0;
+                var session = new SessionController(new(CaptureMode.Rectangle, CaptureIntent.Screenshot, OutputDestination.File,
+                    FreezeFrame: true), frame, [desktop], initialPointer: left.Location,
+                    currentFrameFactory: () =>
+                    {
+                        liveReads++;
+                        return Frame(desktop, [desktop], Color.Purple);
+                    },
+                    takeWindowFrame: (_, _, _) => throw new InvalidOperationException("固定中にWGCで画像を取り直しました。"));
+                try
+                {
+                    var source = new CaptureReplaySource.ControlGroup(
+                        [new(window, left, new("左", 50000)), new(window, right, new("右", 50000))], isolated);
+                    session.CompleteSelection(new(bounds, null, OutputDestination.File,
+                        Composite: new(Regions: [left, right]), ReplaySource: source));
+                    using var outcome = WaitForFrozenSelection(session);
+                    using var png = new MemoryStream();
+                    outcome.Image!.Save(png, System.Drawing.Imaging.ImageFormat.Png);
+                    png.Position = 0;
+                    using var decoded = new Bitmap(png);
+                    Equal(bounds.Size, decoded.Size);
+                    Equal(Color.Blue.ToArgb(), Pixel(decoded, bounds, left.Location));
+                    Equal(Color.Red.ToArgb(), Pixel(decoded, bounds, right.Location));
+                    Equal(Color.Lime.ToArgb(), Pixel(decoded, bounds, gap));
+                    Equal(Color.DarkOrange.ToArgb(), Pixel(decoded, bounds, gap + new Size(1, 0)));
+                    Equal(0, liveReads);
+                    Equal(source, outcome.Selection!.ReplaySource);
+                }
+                finally { session.Cancel(); }
+            }
+        });
+
         Run("途中でカーソルをON・OFF・ONに切り替えても各フレームのカーソルは開始位置と形を使う", () =>
         {
             Rectangle monitor = new(-80, 0, 80, 60);

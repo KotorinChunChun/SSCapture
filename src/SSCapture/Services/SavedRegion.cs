@@ -15,6 +15,10 @@ internal sealed record SavedRegion
     public int ProfileVersion { get; init; }
     public bool UseFixedCoordinates { get; init; } = true;
     public CaptureMode Mode { get; init; } = CaptureMode.FixedRegion;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CaptureApplication? Application { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MonitorCaptureTarget? Monitor { get; init; }
     public CaptureAnchor FixedAnchor { get; init; } = CaptureAnchor.TopLeft;
     public bool FreezeFrame { get; init; } = true;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -37,6 +41,18 @@ internal sealed record SavedRegion
             throw new ArgumentException("入力プリセットの取得条件が正しくありません。");
         if (MicrophoneDeviceId is null || MicrophoneDeviceId.Length > 4096 || MicrophoneDeviceId.Any(char.IsControl))
             throw new ArgumentException("入力プリセットのマイク識別子が正しくありません。");
+        if (Mode == CaptureMode.Application)
+        {
+            if (UseFixedCoordinates || Application is null)
+                throw new ArgumentException("取得条件の「対象アプリ」で、起動中のウィンドウを登録してください。");
+            Application.Validate();
+        }
+        if (Mode == CaptureMode.Monitor)
+        {
+            if (UseFixedCoordinates || Monitor is null)
+                throw new ArgumentException("取得条件の「対象モニター」で、撮影するモニターを登録してください。");
+            Monitor.Validate();
+        }
         if (UseFixedCoordinates) RegionCoordinates.ValidateSaved(this);
         else
         {

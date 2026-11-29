@@ -1,12 +1,17 @@
 namespace SSCapture.Capture;
 
-internal static class CaptureSession
+internal static partial class CaptureSession
 {
     /// <summary>Call on the application's STA UI thread. The caller owns the outcome.</summary>
     public static async Task<CaptureOutcome> SelectAsync(CaptureOptions options, Action<bool>? gridChanged = null, Action<bool>? guideChanged = null)
     {
         ValidateCall(options);
-        return await SelectWithCountdownAsync(options, current => SelectOnceAsync(current, gridChanged, guideChanged), CaptureDelay.WaitForSelectionAsync);
+        return await SelectWithCountdownAsync(options, current => current.Mode switch
+        {
+            CaptureMode.Application => SelectApplicationAsync(current),
+            CaptureMode.Monitor => SelectMonitorAsync(current),
+            _ => SelectOnceAsync(current, gridChanged, guideChanged)
+        }, CaptureDelay.WaitForSelectionAsync);
     }
 
     internal static Task<CaptureOutcome> SelectWithDelayAsync(CaptureOptions options,
@@ -23,7 +28,7 @@ internal static class CaptureSession
         var delay = options.AllowStartDelay ? options.InitialInputPreset?.StartDelay ?? CaptureStartDelay.None : CaptureStartDelay.None;
         while (true)
         {
-            if (delay != CaptureStartDelay.None)
+            if (delay != CaptureStartDelay.None && options.Mode is not (CaptureMode.Application or CaptureMode.Monitor))
             {
                 if (await wait(delay, options) == CaptureDelayResult.Cancelled)
                     return new CaptureOutcome(null, null);
@@ -561,10 +566,22 @@ internal sealed partial class SessionController
     internal void ApplyInputPreset(Services.SavedRegion preset) => _ = ApplyInputPresetAsync(preset);
     internal async Task ApplyInputPresetAsync(Services.SavedRegion preset, bool restorePositionOnly = false)
     {
-        if (completed || refreshing || preset.Mode == CaptureMode.Scroll && !options.AllowScroll) return;
+        if (completed || refreshing || preset.Mode == CaptureMode.Scroll && !options.AllowScroll
+            || (preset.Mode is CaptureMode.Application or CaptureMode.Monitor) && !IsScreenshot) return;
         try
         {
             preset.Validate();
+            if (preset.Mode is CaptureMode.Application or CaptureMode.Monitor)
+            {
+                var presetOptions = options with
+                {
+                    Mode = preset.Mode, Destination = Destination, IncludeCursor = preset.IncludeCursor,
+                    OutputSettings = preset.Apply(OutputSettings) with { ScreenshotPaddingPixels = EffectivePadding(selectedOutput, preset) },
+                    InitialInputPreset = preset, InitialOutputPreset = selectedOutput, RestartState = null
+                };
+                FinishCommand(false, delayedRestart: new(CaptureStartDelay.None, presetOptions));
+                return;
+            }
             if (!preset.UseFixedCoordinates)
             {
                 if (!await ApplyInputPresetSettingsAsync(preset)) return;
@@ -598,7 +615,7 @@ internal sealed partial class SessionController
             Mode = CaptureMode.FixedRegion; activeFixedSize = bounds.Size;
             gesture = CreateGesture(Mode, grid);
             if (!starting && selectionBounds is Rectangle clip) cursorConfinement = confineCursor(clip);
-            Point pointer = starting ? lastPointerPosition ?? initialPointer : CaptureNative.CursorPosition();
+            Point pointer = starting ? lastPointerPosition ?? initialPointer : CurrentOrLastPointer();
             if (selectionBounds is Rectangle pointerLimit)
                 pointer = new(Math.Clamp(pointer.X, pointerLimit.Left, pointerLimit.Right - 1), Math.Clamp(pointer.Y, pointerLimit.Top, pointerLimit.Bottom - 1));
             gesture.PlaceFixed(bounds, pointer);
@@ -873,12 +890,15 @@ internal sealed partial class SessionController
         return false;
     }
 
+    private Point CurrentOrLastPointer() =>
+        CaptureNative.TryCursorPosition(out Point cursor) ? cursor : lastPointerPosition ?? initialPointer;
+
     internal void Move(bool queuedKeyState = false, Point? eventPosition = null, Keys? mouseModifiers = null)
     {
         if (completed || refreshing || menuOpen || menuTransition) return;
         try
         {
-            Point position = eventPosition ?? CaptureNative.CursorPosition();
+            Point position = eventPosition ?? CurrentOrLastPointer();
             // キュー内のDown/Upを現在位置で読み替えると、高速ドラッグがクリックに化ける。
             ApplyPointerInput(position, ReadModifiers(queuedKeyState && !SelectingControl, mouseModifiers),
                 windowsKey?.TakeTap() == true, forceMove: true);
@@ -988,7 +1008,7 @@ internal sealed partial class SessionController
         try
         {
             if (Control.MouseButtons == MouseButtons.None) suppressedButtons = MouseButtons.None;
-            ApplyPointerInput(CaptureNative.CursorPosition(), ReadModifiers(queuedKeyState), windowsKey?.TakeTap() == true);
+            ApplyPointerInput(CurrentOrLastPointer(), ReadModifiers(queuedKeyState), windowsKey?.TakeTap() == true);
         }
         catch (Exception ex) { Fail(ex); }
     }
@@ -1135,7 +1155,8 @@ internal sealed partial class SessionController
                 Math.Clamp(corner.X, monitor.Left, monitor.Right - 1),
                 Math.Clamp(corner.Y, monitor.Top, monitor.Bottom - 1)))
             .MinBy(point => Math.Pow((double)point.X - corner.X, 2) + Math.Pow((double)point.Y - corner.Y, 2));
-        return CaptureNative.SetPhysicalCursorPos(target.X, target.Y) ? CaptureNative.CursorPosition() : null;
+        return CaptureNative.SetPhysicalCursorPos(target.X, target.Y)
+            ? (CaptureNative.TryCursorPosition(out Point cursor) ? cursor : target) : null;
     }
 
     private void RefreshOverlays()
@@ -1508,12 +1529,13 @@ internal sealed partial class SessionController
 
     private void ResumePointerAfterMenu()
     {
+        Point fallback = lastPointerPosition ?? initialPointer;
         if (Mode == CaptureMode.FixedRegion)
         {
             gesture.ResumeFixedPointer();
             lastPointerPosition = null;
         }
-        Move();
+        Move(eventPosition: CaptureNative.TryCursorPosition(out Point cursor) ? cursor : fallback);
     }
 
     internal void Cancel() => FinishCommand(false);
@@ -1739,7 +1761,8 @@ internal sealed partial class SessionController
                     throw new InvalidOperationException("選択中にディスプレイ領域が変わりました。もう一度撮影してください。");
                 if (controlGroup is null && Mode == CaptureMode.FixedRegion && !entireMonitor && !CaptureGeometry.IsFullyCovered(selection.Bounds, frame.Monitors))
                     throw new InvalidOperationException("選択中にディスプレイ配置が変わりました。もう一度撮影してください。");
-                result ??= (controlGroup is null || FrozenScreenshot) && selection.Composite?.Regions is { } regions
+                // 固定画面のコントロール間も、開始時のデスクトップと同じ画素を使う。
+                result ??= controlGroup is null && selection.Composite?.Regions is { } regions
                     ? CaptureGeometry.ComposeRegions(frame.Image, frame.Bounds, selection.Bounds, regions)
                     : selection.Polygon is { } polygon
                     ? CaptureGeometry.Freeform(frame.Image, frame.Bounds, polygon)
