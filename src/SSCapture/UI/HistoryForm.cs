@@ -16,8 +16,10 @@ internal sealed class HistoryForm : BrandedForm
     private readonly Button? ocrButton;
     private readonly ToolTip tips = new();
     private readonly Func<Guid, Control, CancellationToken, Task<string>>? drag;
-    private bool operating, refreshing, refreshPending, disposedResources;
+    private bool operating, refreshing, disposedResources;
     private Point? dragOrigin;
+    private Guid dragId;
+    private Control? dragSource;
     private CancellationTokenSource? dragGesture;
 
     public HistoryForm(CaptureHistory history, Func<Guid, Task<string>> copy,
@@ -63,10 +65,9 @@ internal sealed class HistoryForm : BrandedForm
             BackColor = Color.FromArgb(224, 229, 234), BorderStyle = BorderStyle.FixedSingle, Margin = Padding.Empty };
         if (drag is not null)
         {
-            picture.MouseDown += BeginDrag;
-            picture.MouseMove += DragPreviewAsync;
-            picture.MouseUp += (_, _) => CancelDrag();
-            picture.MouseCaptureChanged += (_, _) => { if (!picture.Capture) CancelDrag(); };
+            EnableDrag(list);
+            EnableDrag(picture);
+            tips.SetToolTip(list, DragTip);
         }
         preview.Controls.Add(picture, 0, 0);
         details = new Label { Name = "HistoryDetails", Dock = DockStyle.Fill, AutoEllipsis = true,
@@ -138,31 +139,57 @@ internal sealed class HistoryForm : BrandedForm
         list.SelectedIndexChanged += (_, _) => { if (!refreshing && !disposedResources) LoadPreview(); };
         HandleCreated += (_, _) => UpdateRowHeight();
         DpiChanged += (_, _) => UpdateRowHeight();
+        history.ImageAdded += RefreshAfterCapture;
         RefreshEntries();
+    }
+
+    private void RefreshAfterCapture()
+    {
+        if (!IsHandleCreated) return;
+        try { BeginInvoke(RefreshEntries); }
+        catch (InvalidOperationException) when (!IsHandleCreated || IsDisposed) { }
     }
 
     internal void RefreshEntries()
     {
         if (IsDisposed || disposedResources) return;
-        if (operating) { refreshPending = true; return; }
         var selected = list.SelectedItems.Cast<Item>().Select(item => item.Entry.Id).ToHashSet();
+        var existing = list.Items.Cast<Item>().ToDictionary(item => item.Entry.Id);
+        bool selectFallback = existing.Count == 0 || selected.Count > 0;
+        int top = list.Items.Count == 0 ? 0 : list.TopIndex;
+        Guid? topId = top > 0 && top < list.Items.Count ? ((Item)list.Items[top]).Entry.Id : null;
         refreshing = true;
         list.BeginUpdate();
         try
         {
-            ReleaseItems();
+            list.Items.Clear();
             foreach (HistoryEntry entry in history.Entries)
             {
-                using Bitmap? image = history.CloneImage(entry.Id);
-                if (image is null) continue;
-                list.Items.Add(new Item(entry, Thumbnail(image)));
+                if (existing.Remove(entry.Id, out var previous))
+                    list.Items.Add(new Item(entry, previous.Thumbnail));
+                else
+                {
+                    using Bitmap? image = history.CloneImage(entry.Id);
+                    if (image is not null) list.Items.Add(new Item(entry, Thumbnail(image)));
+                }
             }
             for (int index = 0; index < list.Items.Count; index++)
-                if (selected.Contains(((Item)list.Items[index]).Entry.Id)) list.SetSelected(index, true);
-            if (list.SelectedItems.Count == 0 && list.Items.Count > 0) list.SetSelected(0, true);
+            {
+                var id = ((Item)list.Items[index]).Entry.Id;
+                if (selected.Contains(id)) list.SetSelected(index, true);
+                if (id == topId) top = index;
+            }
+            if (selectFallback && list.SelectedItems.Count == 0 && list.Items.Count > 0)
+                list.SetSelected(0, true);
+            if (list.Items.Count > 0) list.TopIndex = Math.Min(top, list.Items.Count - 1);
         }
-        finally { list.EndUpdate(); refreshing = false; }
-        SetStatus(list.Items.Count == 0 ? "撮影履歴はありません。" : $"撮影履歴 {list.Items.Count}枚");
+        finally
+        {
+            foreach (var item in existing.Values) item.Thumbnail.Dispose();
+            list.EndUpdate();
+            refreshing = false;
+        }
+        if (!operating) SetStatus(list.Items.Count == 0 ? "撮影履歴はありません。" : $"撮影履歴 {list.Items.Count}枚");
         LoadPreview();
     }
 
@@ -170,7 +197,6 @@ internal sealed class HistoryForm : BrandedForm
 
     private void LoadPreview()
     {
-        CancelDrag();
         Image? previous = picture.Image;
         picture.Image = null; previous?.Dispose();
         if (SelectedImage is not Item selected) { details.Text = ""; UpdateButtons(); return; }
@@ -193,49 +219,74 @@ internal sealed class HistoryForm : BrandedForm
         UpdateButtons();
     }
 
-    private void BeginDrag(object? sender, MouseEventArgs e)
+    private const string DragTip = "フォルダへドラッグして移動。Ctrlを押すとコピー。対応アプリへドロップして開きます。";
+
+    private void EnableDrag(Control source)
     {
-        if (e.Button != MouseButtons.Left || operating || SelectedImage is null || picture.Image is null) return;
-        CancelDrag();
-        dragGesture = new();
-        dragOrigin = e.Location;
+        source.MouseDown += (_, e) =>
+        {
+            if (e.Button != MouseButtons.Left || operating) return;
+            CancelDrag();
+            Item? item;
+            if (source == list)
+            {
+                int row = list.IndexFromPoint(e.Location);
+                item = row >= 0 && list.GetItemRectangle(row).Contains(e.Location) ? (Item)list.Items[row] : null;
+            }
+            else
+                item = picture.Image is not null ? SelectedImage : null;
+            if (item is null) return;
+            dragGesture = new();
+            dragOrigin = e.Location;
+            dragId = item.Entry.Id;
+            dragSource = source;
+        };
+        source.MouseMove += DragAsync;
+        source.MouseUp += (_, e) => { if (source == dragSource && e.Button == MouseButtons.Left) CancelDrag(); };
+        source.MouseCaptureChanged += (_, _) => { if (source == dragSource && !source.Capture) CancelDrag(); };
     }
 
-    private async void DragPreviewAsync(object? sender, MouseEventArgs e)
+    private async void DragAsync(object? sender, MouseEventArgs e)
     {
-        if (drag is null || dragOrigin is not Point origin || dragGesture is null || e.Button != MouseButtons.Left
+        if (drag is null || dragSource is not Control source || sender != source
+            || dragOrigin is not Point origin || dragGesture is null || e.Button != MouseButtons.Left
             || !NotificationFileDrag.DragThresholdReached(origin, e.Location, SystemInformation.DragSize)) return;
         dragOrigin = null;
         CancellationToken gesture = dragGesture.Token;
-        try { await SendAsync(id => drag(id, picture, gesture)); }
+        try { await RunActionAsync(dragId, id => drag(id, source, gesture), lockList: false); }
         finally { CancelDrag(); }
     }
 
     private void CancelDrag()
     {
         dragOrigin = null;
+        dragSource = null;
         dragGesture?.Cancel();
         dragGesture?.Dispose();
         dragGesture = null;
     }
 
-    internal async Task SendAsync(Func<Guid, Task<string>> action)
+    internal Task SendAsync(Func<Guid, Task<string>> action) =>
+        SelectedImage is Item selected ? RunActionAsync(selected.Entry.Id, action, lockList: true) : Task.CompletedTask;
+
+    private async Task RunActionAsync(Guid id, Func<Guid, Task<string>> action, bool lockList)
     {
-        if (operating || SelectedImage is not Item selected) return;
-        if (history.Find(selected.Entry.Id) is null)
+        if (operating) return;
+        if (history.Find(id) is null)
         { RefreshEntries(); SetStatus("この画像は履歴から解放されています。", true); return; }
-        operating = true; list.Enabled = false; UpdateButtons(); SetStatus("処理中…");
+        operating = true;
+        if (lockList) list.Enabled = false;
+        UpdateButtons(); SetStatus("処理中…");
         string? result = null;
         bool error = false;
-        try { result = await action(selected.Entry.Id); }
+        try { result = await action(id); }
         catch (Exception ex) { result = ex.Message; error = true; }
         finally
         {
             operating = false;
             if (!IsDisposed && !disposedResources)
             {
-                list.Enabled = true;
-                if (refreshPending) { refreshPending = false; RefreshEntries(); }
+                if (lockList) list.Enabled = true;
                 UpdateButtons();
                 SetStatus(result ?? "処理が完了しました。", error);
             }
@@ -266,7 +317,7 @@ internal sealed class HistoryForm : BrandedForm
         clearButton.Enabled = !operating && list.Items.Count > 0;
         bool canDrag = !operating && selected && drag is not null;
         picture.Cursor = canDrag ? Cursors.Hand : Cursors.Default;
-        tips.SetToolTip(picture, canDrag ? "フォルダへドラッグして移動。Ctrlを押すとコピー。対応アプリへドロップして開きます。" : null);
+        tips.SetToolTip(picture, canDrag ? DragTip : null);
     }
 
     private void DrawEntry(object? sender, DrawItemEventArgs e)
@@ -321,6 +372,7 @@ internal sealed class HistoryForm : BrandedForm
         if (disposing && !disposedResources)
         {
             disposedResources = true;
+            history.ImageAdded -= RefreshAfterCapture;
             CancelDrag();
             formLifetime.Cancel();
             formLifetime.Dispose();

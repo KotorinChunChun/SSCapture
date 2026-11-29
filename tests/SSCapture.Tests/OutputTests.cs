@@ -539,7 +539,7 @@ internal static partial class Program
         }));
     }
 
-    private static AppSettings OutputSettings(string directory) => new() { SaveDirectory = Path.Combine(directory, "saved") };
+    private static AppSettings OutputSettings(string directory) => new() { SaveDirectory = Path.Combine(directory, "saved"), KeepHistory = true };
 
     private static Bitmap OutputImage()
     {

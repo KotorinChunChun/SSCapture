@@ -31,7 +31,7 @@ internal sealed record AppSettings
     public CaptureAnchor FixedCaptureAnchor { get; init; } = CaptureAnchor.TopLeft;
     public bool IncludeCursor { get; init; }
     public Capture.CaptureSelectionMethod SelectionMethod { get; init; }
-    public bool KeepHistory { get; init; } = true;
+    public bool KeepHistory { get; init; }
     public int HistoryRetentionDays { get; init; }
     public bool PersistHistory { get; init; }
     public bool RunAsAdministrator { get; init; }

@@ -39,6 +39,27 @@ internal static class ClipboardWriter
             throw new InvalidOperationException("クリップボードへのコピーはSTAスレッドから実行してください。");
         if (SynchronizationContext.Current is not WindowsFormsSynchronizationContext)
             throw new InvalidOperationException("クリップボードへのコピーには実行中のUIメッセージループが必要です。");
+
+        await WithImageDataAsync(image, async data =>
+        {
+            for (int attempt = 0; ; attempt++)
+            {
+                try
+                {
+                    Clipboard.SetDataObject(data, true, 0, 0);
+                    return;
+                }
+                catch (ExternalException) when (attempt < 7)
+                {
+                    // Await keeps the UI responsive and returns to the same STA context.
+                    await Task.Delay(50 * (attempt + 1));
+                }
+            }
+        });
+    }
+
+    internal static async Task WithImageDataAsync(Bitmap image, Func<DataObject, Task> publish)
+    {
         using var copy = PrepareImage(image);
         var data = new DataObject();
         using var png = new MemoryStream();
@@ -54,19 +75,7 @@ internal static class ClipboardWriter
             data.SetData(DataFormats.Dib, false, dib);
         }
         data.SetData(DataFormats.Bitmap, true, copy);
-        for (int attempt = 0; ; attempt++)
-        {
-            try
-            {
-                Clipboard.SetDataObject(data, true, 0, 0);
-                return;
-            }
-            catch (ExternalException) when (attempt < 7)
-            {
-                // Await keeps the UI responsive and returns to the same STA context.
-                await Task.Delay(50 * (attempt + 1));
-            }
-        }
+        await publish(data);
     }
 
     internal static bool IsPalette(Bitmap image) => image.PixelFormat is PixelFormat.Format8bppIndexed or PixelFormat.Format4bppIndexed;

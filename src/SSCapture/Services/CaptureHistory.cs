@@ -14,6 +14,7 @@ internal sealed class CaptureHistory(int capacity = 20, long byteLimit = 256L * 
     private int retentionDays;
     private bool disposed, persistent, enabled = true;
     private DateTimeOffset UtcNow => (clock ?? TimeProvider.System).GetUtcNow();
+    internal event Action? ImageAdded;
 
     internal IReadOnlyList<HistoryEntry> Entries
     {
@@ -30,7 +31,7 @@ internal sealed class CaptureHistory(int capacity = 20, long byteLimit = 256L * 
             persistent = storage is not null && keep && persist;
             if (persistent && restore)
                 TryStorage(Restore);
-            if ((wasPersistent || restore) && !persistent && storage is not null)
+            if (wasPersistent && !persistent && storage is not null)
             {
                 TryStorage(storage.Clear);
                 savedEntries.Clear();
@@ -62,8 +63,10 @@ internal sealed class CaptureHistory(int capacity = 20, long byteLimit = 256L * 
             items.Insert(index, (entry, owned, bytes));
             usedBytes += bytes;
             while (items.Count > capacity || usedBytes > byteLimit) RemoveAt(items.Count - 1);
-            if (persistent && index < items.Count) Save(entry, owned);
+            if (index >= items.Count) return;
+            if (persistent) Save(entry, owned);
         }
+        ImageAdded?.Invoke();
     }
     internal Bitmap? CloneImage(Guid id)
     {

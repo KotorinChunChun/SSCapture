@@ -9,7 +9,7 @@ internal static partial class Program
     {
         Run("基本と履歴の初期化は各ページの下書きだけを変更し保存で確定する", () =>
         {
-            var initial = new AppSettings { GridStepPixels = 27, ShowMagnifier = true, MagnifierDotCount = 16, MagnifierZoom = 8, KeepHistory = false,
+            var initial = new AppSettings { GridStepPixels = 27, ShowMagnifier = true, MagnifierDotCount = 16, MagnifierZoom = 8, KeepHistory = true, PersistHistory = true,
                 NotificationDurationSeconds = 17, SelectionGuideDisplay = SelectionGuideDisplay.Main };
             var saved = new List<AppSettings>();
             using var form = new SettingsForm(initial, next => { saved.Add(next); return null; }, _ => { }, () => []);
@@ -29,7 +29,7 @@ internal static partial class Program
             Check(!Field<CheckBox>(form, "ShowMagnifier").Checked, "拡大鏡が初期値に戻っていない");
             Equal(20, (int)Field<ComboBox>(form, "MagnifierDotCount").SelectedItem!);
             Equal(4m, Field<NumericUpDown>(form, "MagnifierZoom").Value);
-            Check(!Field<CheckBox>(form, "KeepHistory").Checked, "履歴の設定が変わった");
+            Check(Field<CheckBox>(form, "KeepHistory").Checked, "履歴の設定が変わった");
             Equal(17m, Field<NumericUpDown>(form, "NotificationDurationSeconds").Value);
             var basic = Field<TabControl>(form, "SettingsTabs").TabPages[0];
             var revert = (Button)basic.Controls.Find("RevertPageSettings", true).Single();
@@ -44,11 +44,12 @@ internal static partial class Program
             form.SelectCategory("履歴");
             form.ResetSelectedPage();
             Equal(0, saved.Count);
-            Check(Field<CheckBox>(form, "KeepHistory").Checked, "履歴の設定が初期値に戻っていない");
+            Check(!Field<CheckBox>(form, "KeepHistory").Checked && !Field<CheckBox>(form, "PersistHistory").Checked,
+                "履歴の設定が初期値に戻っていない");
             ApplySettingsPage(form, "履歴");
             Equal(27, saved.Last().GridStepPixels);
             ApplySettingsPage(form, "基本");
-            Check(saved.Last() is { GridStepPixels: 20, KeepHistory: true, NotificationDurationSeconds: 17 }, "下書きの保存に失敗");
+            Check(saved.Last() is { GridStepPixels: 20, KeepHistory: false, PersistHistory: false, NotificationDurationSeconds: 17 }, "下書きの保存に失敗");
         });
 
         Run("プリセット初期化はキャンセルと保存失敗で保持し成功時だけ一覧へ反映する", () =>

@@ -1,3 +1,4 @@
+using System.Drawing.Imaging;
 using System.Reflection;
 using SSCapture.Services;
 using SSCapture.UI;
@@ -60,6 +61,34 @@ internal static partial class Program
             Equal(capture.Message, toast.Message);
         });
 
+        Run("新規履歴設定は両方OFFで既存の明示値と旧省略値を保持する", () => WithServiceDirectory(directory =>
+        {
+            string path = Path.Combine(directory, "settings.json");
+            var store = new SettingsStore(path);
+            var fresh = store.Load(out string? warning);
+            Equal<string?>(null, warning);
+            Check(!fresh.KeepHistory && !fresh.PersistHistory, "新規設定で履歴がON");
+            store.Save(fresh);
+            Check(store.Load(out _) is { KeepHistory: false, PersistHistory: false }, "保存した新規設定が変わった");
+            foreach (var (json, keep, persist) in new[]
+            {
+                ("""{"HistoryRetentionDays":9}""", true, false),
+                ("""{"HistoryRetentionDays":9,"PersistHistory":true}""", true, true),
+                ("""{"HistoryRetentionDays":9,"KeepHistory":false,"PersistHistory":false}""", false, false),
+                ("""{"HistoryRetentionDays":9,"KeepHistory":true,"PersistHistory":true}""", true, true),
+                ("""{"HistoryRetentionDays":9,"KeepHistory":false,"PersistHistory":true}""", false, true)
+            })
+            {
+                File.WriteAllText(path, json);
+                var loaded = store.Load(out warning);
+                Equal<string?>(null, warning);
+                Equal((keep, persist, 9), (loaded.KeepHistory, loaded.PersistHistory, loaded.HistoryRetentionDays));
+                store.Save(loaded);
+                var reopened = store.Load(out _);
+                Equal((keep, persist, 9), (reopened.KeepHistory, reopened.PersistHistory, reopened.HistoryRetentionDays));
+            }
+        }));
+
         Run("履歴の期限は撮影時刻から計算し、期限後は取得できない", () =>
         {
             var clock = new HistoryClock();
@@ -102,9 +131,19 @@ internal static partial class Program
                     before.UpdateSavedPath(original, original + ".moved");
                     before.Add(image, null, clock.Now.AddDays(-1.5));
                 }
+                using (var disabledAtStartup = new CaptureHistory(storage: storage, clock: clock))
+                {
+                    disabledAtStartup.Configure(false, 0, false, restore: true);
+                    Equal(0, disabledAtStartup.Entries.Count);
+                    Equal(3, storage.ReadEntries().Count);
+                }
+                string settingsPath = Path.Combine(root, "settings.json");
+                File.WriteAllText(settingsPath, """{"PersistHistory":true,"HistoryRetentionDays":2}""");
+                var settings = new SettingsStore(settingsPath).Load(out string? warning);
+                Equal<string?>(null, warning);
                 using (var after = new CaptureHistory(capacity: 2, storage: storage, clock: clock))
                 {
-                    after.Configure(true, 2, true, restore: true);
+                    after.Configure(settings.KeepHistory, settings.HistoryRetentionDays, settings.PersistHistory, restore: true);
                     Equal(2, after.Entries.Count);
                     Equal(new Rectangle(-20, 30, 4, 4), after.Find(id)!.CaptureBounds!.Value);
                     Equal(original + ".moved", after.Find(id)!.SavedPath);
@@ -298,6 +337,139 @@ internal static partial class Program
             Equal<Guid?>(entries[1].Id, selected);
         }));
 
+        Run("開いた履歴に連続撮影を追加しても選択・ドラッグID・フォーカスを切り替えない", () => WithServiceDirectory(directory =>
+        {
+            using var history = new CaptureHistory();
+            using var image = new Bitmap(5, 3);
+            var captureTime = DateTimeOffset.Now;
+            history.Add(image, null, captureTime);
+            var selected = history.Entries.Single();
+            history.Add(image, null, captureTime.AddSeconds(1));
+            Guid expectedDrag = history.Entries[0].Id;
+            var completion = new TaskCompletionSource<string>();
+            Guid? dragged = null;
+            CancellationToken gesture = default;
+            int activations = 0;
+            using var form = new HistoryForm(history, _ => Task.FromResult("コピー完了"), () => [], (_, _) => Task.FromResult("編集完了"),
+                drag: (id, source, token) =>
+                {
+                    Equal("HistoryEntries", source.Name);
+                    Check(source.Enabled, "一覧を無効にするとドラッグのボタン解放を受け取れない");
+                    dragged = id;
+                    gesture = token;
+                    return completion.Task;
+                });
+            form.Activated += (_, _) => activations++;
+            _ = form.Handle;
+            var list = (ListBox)form.Controls.Find("HistoryEntries", true).Single();
+            _ = list.Handle;
+            LayoutTree(form);
+            list.ClearSelected();
+            list.SetSelected(1, true);
+            Point row = list.GetItemRectangle(0).Location + new Size(12, 10);
+            Point outside = new(row.X + SystemInformation.DragSize.Width, row.Y);
+            MouseHistory(list, "OnMouseDown", row);
+            MouseHistory(list, "OnMouseMove", row);
+            Equal<Guid?>(null, dragged);
+
+            using var router = new OutputRouter(directory, _ => Task.CompletedTask, capturedWithBounds: (bitmap, path, time, bounds) => history.Add(bitmap, path, time, bounds));
+            var settings = new AppSettings { KeepHistory = true };
+            RunOutputTask(async () =>
+            {
+                await router.ScreenshotAsync(image, OutputDestination.Clipboard, settings, capturedAt: captureTime.AddSeconds(2));
+                await router.ScreenshotAsync(image, OutputDestination.Clipboard, settings, capturedAt: captureTime.AddSeconds(3));
+            });
+            Application.DoEvents();
+            Equal(4, list.Items.Count);
+            Equal(4, list.Items.Cast<object>().Distinct().Count());
+            Equal(3, list.SelectedIndex);
+            Equal(selected, history.Entries[list.SelectedIndex]);
+            Equal(0, activations);
+            Check(!form.Visible, "更新に表示・アクティブ化が伴った");
+
+            MouseHistory(list, "OnMouseMove", outside);
+            Equal<Guid?>(expectedDrag, dragged);
+            history.Add(image, null, captureTime.AddSeconds(4));
+            Application.DoEvents();
+            Equal(5, list.Items.Count);
+            Check(!gesture.IsCancellationRequested, "撮影による更新でドラッグが取り消された");
+            MouseHistory(list, "OnMouseUp", outside);
+            Check(gesture.IsCancellationRequested, "一覧のボタン解放でドラッグ準備が取り消されない");
+            completion.SetResult("ドラッグを取り消しました。");
+            Application.DoEvents();
+        }));
+
+        Run("履歴の行は通知と同じ処理で保存済み画像と未保存画像を渡せる", () => WithServiceDirectory(directory =>
+        {
+            using var history = new CaptureHistory();
+            using var image = new Bitmap(5, 3);
+            image.SetPixel(1, 1, Color.Magenta);
+            var captureTime = DateTimeOffset.Now;
+            string saved = CaptureStorage.SavePng(image, directory, captureTime, "saved.png");
+            history.Add(image, saved, captureTime);
+            Guid savedId = history.Entries.Single().Id;
+            history.Add(image, null, captureTime.AddSeconds(1));
+            var results = new List<bool>();
+            Func<DataObject, DragDropEffects>? perform = null;
+            using var form = new HistoryForm(history, _ => Task.FromResult("コピー完了"), () => [], (_, _) => Task.FromResult("編集完了"),
+                drag: async (id, source, token) =>
+                {
+                    results.Add(await NotificationFileDrag.RunHistoryAsync(source, history, id, directory,
+                        () => !token.IsCancellationRequested, history.UpdateSavedPath, perform));
+                    return "ドラッグ完了";
+                });
+            _ = form.Handle;
+            var list = (ListBox)form.Controls.Find("HistoryEntries", true).Single();
+            _ = list.Handle;
+            LayoutTree(form);
+            string copied = Path.Combine(directory, "copied.png");
+            Drop(row: 1, data =>
+            {
+                Equal(saved, DraggedPath(data));
+                File.Copy(saved, copied);
+                return DragDropEffects.Copy;
+            }, expected: true);
+            Check(File.Exists(saved) && File.Exists(copied), "Ctrlドロップ相当で保存原本を失った");
+
+            string moved = Path.Combine(directory, "moved.png");
+            Drop(row: 1, data =>
+            {
+                Equal(saved, DraggedPath(data));
+                File.Move(saved, moved);
+                return DragDropEffects.None;
+            }, expected: true);
+            Check(string.Equals(moved, history.Find(savedId)?.SavedPath, StringComparison.OrdinalIgnoreCase), "保存済み画像の参照先未更新");
+
+            foreach (var effect in new[] { DragDropEffects.Move, DragDropEffects.None })
+            {
+                Drop(row: 0, data =>
+                {
+                    string path = DraggedPath(data);
+                    Equal(TemporaryHandoff.DirectoryFor(directory), Path.GetDirectoryName(path));
+                    using var received = new Bitmap(path);
+                    Equal(Color.Magenta.ToArgb(), received.GetPixel(1, 1).ToArgb());
+                    return effect;
+                }, expected: effect != DragDropEffects.None);
+                Equal<string?>(null, history.Entries[0].SavedPath);
+            }
+            Check(File.Exists(moved), "未保存の行を渡すと別の保存画像に影響した");
+
+            void Drop(int row, Func<DataObject, DragDropEffects> simulate, bool expected)
+            {
+                int count = results.Count;
+                perform = simulate;
+                Point start = list.GetItemRectangle(row).Location + new Size(12, 10);
+                Point end = start + new Size(SystemInformation.DragSize.Width, 0);
+                MouseHistory(list, "OnMouseDown", start);
+                MouseHistory(list, "OnMouseMove", end);
+                var timeout = System.Diagnostics.Stopwatch.StartNew();
+                while (results.Count == count && timeout.ElapsedMilliseconds < 3000) Application.DoEvents();
+                Equal(count + 1, results.Count);
+                Equal(expected, results[^1]);
+                MouseHistory(list, "OnMouseUp", end);
+            }
+        }));
+
         Run("履歴プレビューのクリックではドラッグせずボタン解放で準備を取り消す", () =>
         {
             using var history = new CaptureHistory();
@@ -369,9 +541,105 @@ internal static partial class Program
             Check(form.Controls.Find("CopyHistoryImage", true).Single().Enabled, "エラー後も操作不可");
         });
 
+        foreach (int bits in new[] { 8, 4 })
+        {
+            Run($"履歴の{bits}ビットPNGとDIBは別画像コピー後もメモリーと再読込でパレット・画素を保持", () => WithServiceDirectory(directory =>
+            {
+                int colorCount = 1 << bits;
+                using var source = new Bitmap(colorCount + 1, 2);
+                for (int y = 0; y < source.Height; y++)
+                    for (int x = 0; x < source.Width; x++)
+                    {
+                        int index = (x + y) % colorCount;
+                        source.SetPixel(x, y, index == 0 ? Color.Transparent : Color.FromArgb(index, 65, 193));
+                    }
+                using var other = new Bitmap(3, 2);
+                var depth = bits == 8 ? ScreenshotColorDepth.Indexed8 : ScreenshotColorDepth.Indexed4;
+                var storage = new CaptureHistoryStorage(Path.Combine(directory, "history"));
+                Guid id;
+                (byte[] Png, byte[] Dib)? clipboard = null;
+                using (var history = new CaptureHistory(storage: storage))
+                {
+                    history.Configure(true, 0, true);
+                    using var router = new OutputRouter(directory, Publish, capturedWithBounds: (image, path, time, bounds) => history.Add(image, path, time, bounds));
+                    var settings = new AppSettings { KeepHistory = true, ScreenshotColorDepth = depth };
+                    RunOutputTask(() => router.ScreenshotAsync(source, OutputDestination.Clipboard, settings));
+                    id = history.Entries.Single().Id;
+                    Check(clipboard.HasValue, "撮影コピーにパレット形式がない");
+                    Recopy(history, "メモリー");
+                }
+                using var reopened = new CaptureHistory(storage: storage);
+                reopened.Configure(true, 0, true, restore: true);
+                Equal(id, reopened.Entries.Single().Id);
+                Recopy(reopened, "再読込");
+
+                Task Publish(Bitmap image) => ClipboardWriter.WithImageDataAsync(image, data =>
+                {
+                    clipboard = data.TryGetData<MemoryStream>("PNG", out var png) && data.TryGetData<MemoryStream>(DataFormats.Dib, out var dib)
+                        ? (png.ToArray(), dib.ToArray()) : null;
+                    return Task.CompletedTask;
+                });
+
+                void Recopy(CaptureHistory history, string stage)
+                {
+                    WaitHistory(Publish(other));
+                    Check(!clipboard.HasValue, "別画像に前のPNGまたはDIBが残っている");
+                    async Task<string> Copy(Guid entry)
+                    {
+                        Equal(id, entry);
+                        using var image = history.CloneImage(entry)!;
+                        Equal(bits == 8 ? PixelFormat.Format8bppIndexed : PixelFormat.Format4bppIndexed, image.PixelFormat);
+                        await Publish(image);
+                        return "コピー完了";
+                    }
+                    using var form = new HistoryForm(history, Copy, () => [], (_, _) => Task.FromResult("編集完了"));
+                    // 再コピーボタンと同じ選択・実行経路を通す。
+                    WaitHistory(SendHistory(form, Copy));
+                    string status = form.Controls.Find("HistoryStatus", true).Single().Text;
+                    Check(status == "コピー完了", stage + "の再コピー失敗: " + status);
+                    var (png, dib) = clipboard ?? throw new InvalidOperationException(stage + "の再コピーにPNGまたはDIBがない");
+                    Equal((byte)bits, png[24]);
+                    Equal((byte)3, png[25]);
+                    Equal((short)bits, BitConverter.ToInt16(dib, 14));
+                    using var pngStream = new MemoryStream(png);
+                    using var decodedPng = new Bitmap(pngStream);
+                    AssertPixels(decodedPng);
+                    int dibHeader = BitConverter.ToInt32(dib, 0);
+                    using var encoded = new MemoryStream();
+                    using (var writer = new BinaryWriter(encoded, System.Text.Encoding.UTF8, leaveOpen: true))
+                    {
+                        writer.Write((ushort)0x4d42); writer.Write(14 + dib.Length); writer.Write(0);
+                        writer.Write(14 + dibHeader + colorCount * 4); writer.Write(dib);
+                    }
+                    encoded.Position = 0;
+                    using var decodedDib = new Bitmap(encoded);
+                    AssertPixels(decodedDib);
+                    Check(decodedPng.Palette.Entries.Select(color => color.ToArgb())
+                        .SequenceEqual(decodedDib.Palette.Entries.Select(color => color.ToArgb())), "PNGとDIBのパレットが一致しない");
+                }
+
+                void AssertPixels(Bitmap decoded)
+                {
+                    Equal(bits == 8 ? PixelFormat.Format8bppIndexed : PixelFormat.Format4bppIndexed, decoded.PixelFormat);
+                    Equal(colorCount, decoded.Palette.Entries.Length);
+                    Equal(source.Size, decoded.Size);
+                    for (int y = 0; y < source.Height; y++)
+                        for (int x = 0; x < source.Width; x++)
+                        {
+                            var original = source.GetPixel(x, y);
+                            Equal((original.A == 0 ? Color.White : original).ToArgb(), decoded.GetPixel(x, y).ToArgb());
+                        }
+                }
+            }));
+        }
+
         static HistoryForm Form(CaptureHistory history) => new(history, _ => Task.FromResult("コピー完了"), () => [],
             (_, _) => Task.FromResult("編集完了"), copyOcr: (_, _, _) => Task.FromResult("OCRコピー完了"));
     }
+
+    private static void MouseHistory(Control control, string method, Point point) =>
+        typeof(Control).GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(control, [new MouseEventArgs(MouseButtons.Left, 1, point.X, point.Y, 0)]);
 
     private sealed class HistoryClock : TimeProvider
     {

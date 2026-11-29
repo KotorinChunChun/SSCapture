@@ -169,10 +169,10 @@ internal static partial class Program
             var store = new SettingsStore(target);
             var import = Path.Combine(directory, "candidate.json");
             var export = Path.Combine(directory, "export.json");
-            File.WriteAllText(import, """{"GridStepPixels":20,"KeepHistory":false}""");
+            File.WriteAllText(import, """{"GridStepPixels":20,"KeepHistory":true}""");
             string mutex = @"Local\SSCapture.Tests." + Guid.NewGuid().ToString("N");
             SettingsCommandLine.Run(["--settings-import", import, "--check"], store, output, startup, mutex);
-            Check(output.ToString().Contains("ON → OFF", StringComparison.Ordinal) && !Directory.Exists(Path.GetDirectoryName(target)),
+            Check(output.ToString().Contains("撮影履歴の保持 OFF → ON", StringComparison.Ordinal) && !Directory.Exists(Path.GetDirectoryName(target)),
                 "事前確認で設定に書き込んだか差分を表示していない");
             SettingsCommandLine.Run(["--settings-import", import], store, output, startup, mutex);
             SettingsCommandLine.Run(["--settings-export", export], store, output, startup, mutex);

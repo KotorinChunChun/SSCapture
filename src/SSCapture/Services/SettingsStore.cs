@@ -49,6 +49,9 @@ internal sealed class SettingsStore(string path)
         // 旧設定で省略されていた暗転は、当時の初期値OFFを維持する。
         if (!root.TryGetProperty(nameof(AppSettings.DimCaptureBackground), out _))
             settings = settings with { DimCaptureBackground = false };
+        // 保存済み設定で省略されていた撮影履歴は、当時の初期値ONを維持する。
+        if (!root.TryGetProperty(nameof(AppSettings.KeepHistory), out _))
+            settings = settings with { KeepHistory = true };
         if (!root.TryGetProperty(nameof(AppSettings.NotificationDurationSeconds), out _)
             && root.TryGetProperty(nameof(AppSettings.ShowCaptureNotification), out var showNotification)
             && showNotification.ValueKind == JsonValueKind.False)
