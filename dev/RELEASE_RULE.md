@@ -7,19 +7,19 @@
 | 項目 | 値 |
 | --- | --- |
 | リポジトリ | `KotorinChunChun/SSCapture`、main |
-| 対象の版・タグ | `0.1.13` / `v0.1.13` |
+| 対象の版・タグ | `tool.json` の `version` / `v<version>` |
 | AppId | `KotorinToys.SSCapture` |
 | 導入先の既定 | `{localappdata}\Programs\SSCapture` |
 | 対象 | Windows 11 x64、ユーザー単位 |
 | 形式 | Inno Setupインストーラー、.NET 10 Desktop Runtime同梱 |
 | 公開状態 | 未署名のprereleaseを継続 |
-| 公開用出力先 | `release/v0.1.13/`、Git除外 |
+| 公開用出力先 | `release/v<version>/`、Git除外 |
 
-v0.1.13の変更点は[リリースノート](../docs/releases/v0.1.13.md)、確認した操作と条件は[版別報告](history/v0.1.13/v0.1.13-imp.md)を参照する。
+対象版の変更点は[リリースノート](../docs/releases/)、確認した操作と条件は[版別報告](history/)を参照する。
 
 公開対象のコミットを確定し、新しい発行先で公開用セットアップと目録を生成して検査する。既存候補を版別logsへ退避する。正式導入済みのアプリは設定・履歴を保持して公開版へ更新し、再起動を確認する。
 
-v0.1.0の公開EXEを実行せず、SHA256照合とヘッダー展開でAppId・導入先を確認した。AppId・導入先・設定JSON形式は変更しない。既存導入先は`UsePreviousAppDir`で継承する。稼働中はAppMutexで更新を止め、強制終了しない。アプリの終了後に更新する。
+v0.1.0の公開EXEを実行せず、SHA256照合とヘッダー展開でAppId・導入先を確認した。AppIdと導入先を引き継ぎ、旧設定を読み込めるようにする。セットアップは既存導入先を引き継ぎ、保守補助が稼働中のSSCaptureの正常終了を確認してから更新する。撮影・録画・出力などで終了できない場合は作業を終えて再試行する。 [更新・再インストールの復旧手順](../docs/recovery.md)
 
 `data`、利用者の`tools`、撮影ファイルはインストーラーの上書き・アンインストール対象にしない。設定移行のために利用者のJSONを配布物へ混ぜない。署名の追加・配布形式変更・外部公開は別の明示指示で行う。
 
@@ -32,7 +32,7 @@ pwsh -File scripts/package.ps1
 
 公開の明示指示を受けた生成では `pwsh -File scripts/package.ps1 -PublicRelease` を使い、目録をpublished/unsigned-public-buildとして生成する。この指定だけでは外部公開しない。未公開の検証用生成は従来どおり指定なしとする。
 
-通常テスト後、新規発行先から生成する。FFmpeg/FFprobe/OneOCR/onnxruntime・個人設定・PDBを除外し、版とランタイム同梱を検査する。公開用の3ファイルはEXE、packages.json、SHA256SUMSとする。その他の`release/work`は公開しない。目録の`signature=unsigned-public-build`は署名済みを意味しない。
+通常テスト後、新規発行先から生成する。FFmpeg/FFprobe/OneOCR/onnxruntime・個人設定・PDBを除外し、版とランタイム同梱を検査する。公開対象はセットアップEXE、`SSCapture-packages.json`、`SSCapture-SHA256SUMS.txt`の3ファイルとする。発行・展開の作業データと検証ログは版別の`logs/`に残す。目録には未署名の公開用ビルドを表す`signature=unsigned-public-build`を記録する。
 
 再生成するとインストーラーのタイムスタンプ等によりSHA256は変わり得る。公開するEXEと同時生成したJSON・SHA256SUMSを組で扱う。GitHubへ掲載済みの版・タグ・成果物は上書きせず、変更時は次の版を作る。
 
@@ -54,10 +54,16 @@ pwsh -File scripts/package.ps1
 git fetch origin --prune
 git status --short
 git rev-list --left-right --count origin/main...HEAD
-Get-FileHash release/v0.1.13/SSCapture-0.1.13-setup.exe -Algorithm SHA256
+$version = (Get-Content tool.json -Raw | ConvertFrom-Json).version
+$tag = "v$version"
+$output = "release/$tag"
+$setup = Join-Path $output "SSCapture-$version-setup.exe"
+$catalog = Join-Path $output 'SSCapture-packages.json'
+$checksums = Join-Path $output 'SSCapture-SHA256SUMS.txt'
+Get-FileHash $setup -Algorithm SHA256
 git push origin main
 $releaseCommit = git rev-parse HEAD
-gh release create v0.1.13 release/v0.1.13/SSCapture-0.1.13-setup.exe release/v0.1.13/SSCapture-packages.json release/v0.1.13/SSCapture-SHA256SUMS.txt --repo KotorinChunChun/SSCapture --target $releaseCommit --title 'SSCapture v0.1.13 (beta)' --notes-file docs/releases/v0.1.13.md --prerelease
+gh release create $tag $setup $catalog $checksums --repo KotorinChunChun/SSCapture --target $releaseCommit --title "SSCapture $tag (beta)" --notes-file "docs/releases/$tag.md" --prerelease
 ```
 
 mainだけをプッシュする。不要な過去タグの一括送信・force pushを行わない。Release作成後はタグの対象コミット、3資産のサイズ・SHA256、ノートを確認し、実公開URLを報告する。
