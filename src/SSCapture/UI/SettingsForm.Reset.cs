@@ -5,6 +5,8 @@ namespace SSCapture.UI;
 internal sealed partial class SettingsForm
 {
     private bool resettingAll;
+    private SavedRegion[] shortcutResetInputs = [];
+    private CapturePreset? shortcutResetOutput;
 
     internal async Task ResetAllAsync(Func<bool>? confirm = null)
     {
@@ -52,10 +54,16 @@ internal sealed partial class SettingsForm
         {
             var revert = AddRevertButton(actions, () =>
             {
+                shortcutResetInputs = [];
+                shortcutResetOutput = null;
+                RefreshPresetShortcutChoices();
                 presetShortcutEditor.LoadRows(committed.PresetCaptureShortcuts ?? []);
+                lastRecipeKey.Value = committed.LastRecipeShortcut;
             });
-            void Refresh() => revert.Enabled = !presetShortcutEditor.Rows.SequenceEqual(committed.PresetCaptureShortcuts ?? []);
+            void Refresh() => revert.Enabled = lastRecipeKey.Value != committed.LastRecipeShortcut ||
+                !presetShortcutEditor.Rows.SequenceEqual(committed.PresetCaptureShortcuts ?? []);
             presetShortcutEditor.DraftChanged += (_, _) => Refresh();
+            lastRecipeKey.ValueChanged += (_, _) => Refresh();
             refreshSettingControls += Refresh;
             Refresh();
         }
@@ -163,9 +171,6 @@ internal sealed partial class SettingsForm
                 historyRetentionDays.Value = committed.HistoryRetentionDays;
                 persistHistory.Checked = committed.PersistHistory;
                 break;
-            case "即時撮影キー":
-                lastRecipeKey.Value = committed.LastRecipeShortcut;
-                break;
             case FirstPointTab:
                 captureBeforeKeys.ResetDraft(committed.CaptureBeforeKeys, committed.CaptureMouse);
                 break;
@@ -210,21 +215,18 @@ internal sealed partial class SettingsForm
         {
             case "PC作業中":
                 var rows = PresetCaptureShortcut.Migrate(defaults).PresetCaptureShortcuts!;
-                var fixedShortcut = PresetCaptureShortcut.FindDefaultFixedAssignment(committed with
-                {
-                    PresetCaptureShortcuts = rows, LastRecipeShortcut = ""
-                });
+                var resetBase = committed with { LastRecipeShortcut = defaults.LastRecipeShortcut };
+                var fixedShortcut = PresetCaptureShortcut.FindDefaultFixedAssignment(resetBase with { PresetCaptureShortcuts = rows });
                 if (fixedShortcut is not null) rows = [.. rows, fixedShortcut];
-                rows = PresetSettings.WithOcrShortcuts(committed, rows);
-                rows = PresetSettings.WithMonitorShortcuts(committed, rows, MonitorCaptureTarget.ReadDisplays());
-                HotkeyBinding.ValidateSettings(committed with { PresetCaptureShortcuts = rows });
+                rows = PresetSettings.WithOcrShortcuts(resetBase, rows);
+                var monitors = listMonitors();
+                var withPresets = PresetSettings.AddMissingMonitorShortcutPresets(resetBase, monitors);
+                rows = PresetSettings.WithMonitorShortcuts(withPresets, rows, monitors);
+                (withPresets with { PresetCaptureShortcuts = rows }).Validate();
+                shortcutResetInputs = withPresets.SavedRegions.ExceptBy(committed.SavedRegions.Select(preset => preset.Id), preset => preset.Id).ToArray();
+                shortcutResetOutput = withPresets.CapturePresets.ExceptBy(committed.CapturePresets.Select(preset => preset.Id), preset => preset.Id).SingleOrDefault();
+                RefreshPresetShortcutChoices();
                 presetShortcutEditor.LoadRows(rows);
-                break;
-            case "即時撮影キー":
-                HotkeyBinding.ValidateSettings(committed with
-                {
-                    LastRecipeShortcut = defaults.LastRecipeShortcut
-                });
                 lastRecipeKey.Value = defaults.LastRecipeShortcut;
                 break;
             case FirstPointTab:

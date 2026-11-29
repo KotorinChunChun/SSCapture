@@ -13,7 +13,6 @@ internal sealed partial class SettingsForm
         "通知" => ReadNotificationSettings,
         "履歴" => () => committed with { KeepHistory = keepHistory.Checked,
             HistoryRetentionDays = SettingNumber(historyRetentionDays), PersistHistory = persistHistory.Checked },
-        "即時撮影キー" => ReadInstantShortcuts,
         FirstPointTab => ReadBeforeShortcuts,
         SecondPointTab => ReadDragShortcuts,
         _ => null
@@ -137,11 +136,6 @@ internal sealed partial class SettingsForm
         NotificationApplicationId = NotificationAppId(),
         NotificationDisplay = (notificationDisplay.SelectedItem as NotificationDisplayItem)?.Value ?? committed.NotificationDisplay,
         NotificationCorner = (notificationCorner.SelectedItem as CornerItem)?.Value ?? committed.NotificationCorner
-    };
-
-    private AppSettings ReadInstantShortcuts() => committed with
-    {
-        LastRecipeShortcut = lastRecipeKey.Value
     };
 
     private AppSettings ReadBeforeShortcuts() => committed with

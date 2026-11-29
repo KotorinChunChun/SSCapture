@@ -89,34 +89,71 @@ internal static partial class Program
             Equal(custom.Name, restored.Single(region => region.Id == custom.Id).Name);
         });
 
-        Run("PC作業中の初期割り当てとの競合を表示し再撮影キーを変えない", () =>
+        Run("PC作業中の初期化は接続モニターのキーと再撮影キーを同じ下書きで復元する", () =>
         {
             var defaults = new AppSettings().ApplyDefaults();
             var currentRows = new PresetCaptureShortcut[] { new("Ctrl+F11") };
-            int writes = 0;
-            using var form = new SettingsForm(defaults with { PresetCaptureShortcuts = currentRows, LastRecipeShortcut = "Win+Shift+S" },
-                _ => { writes++; return null; }, _ => { }, () => []);
+            var customMonitor = PresetSettings.MonitorInput(2) with { Id = "custom-monitor", Name = "作業用", BuiltInKey = null, IncludeCursor = true };
+            var detachedMonitor = PresetSettings.MonitorInput(3);
+            var initial = defaults with
+            {
+                PresetCaptureShortcuts = currentRows, LastRecipeShortcut = "Ctrl+F9",
+                SavedRegions = [.. defaults.SavedRegions, customMonitor, detachedMonitor],
+                CapturePresets = defaults.CapturePresets.Where(preset => preset.BuiltInKey != PresetSettings.InitialFileOutputKey).ToArray()
+            };
+            ActiveCaptureMonitor[] monitors = [Display(1), Display(2), Display(10)];
+            var saves = new List<AppSettings>();
+            using var form = new SettingsForm(initial, next => { saves.Add(next); return null; }, _ => { }, () => [],
+                listMonitors: () => monitors);
             _ = form.Handle;
             form.SelectCategory("ショートカット");
             var tabs = Field<TabControl>(form, "ShortcutGroups");
             _ = tabs.Handle;
             tabs.SelectedIndex = 0;
-            var editor = tabs.TabPages[0].Controls.Find("PresetCaptureShortcuts", true).Single();
+            var page = tabs.TabPages[0];
+            var shortcuts = Field<DataGridView>(form, "PresetCaptureShortcuts");
+            var recipe = Field<HotkeyEditor>(form, "LastRecipeShortcut");
+
             form.ResetSelectedPage();
-            var status = Field<TextBox>(form, "Status").Text;
-            Check(status.Contains("重複", StringComparison.Ordinal) && status.Contains("直前の設定で再撮影", StringComparison.Ordinal), "競合する割り当て名がない: " + status);
-            Equal(1, ((DataGridView)editor).Rows.Count);
-            Equal("Win+Shift+S", Field<HotkeyEditor>(form, "LastRecipeShortcut").Value);
-            tabs.SelectedIndex = 1;
-            CaptureCommandClick(tabs.TabPages[1], "ResetSettingsPage");
-            Equal(AppSettings.DefaultLastRecipeShortcut, Field<HotkeyEditor>(form, "LastRecipeShortcut").Value);
-            Equal(0, writes);
-            ApplySettingsPage(form, "ショートカット", "即時撮影キー");
-            tabs.SelectedIndex = 0;
+            Equal("モニター 1", MonitorKey("Win+Shift+1").Cells[2].Value);
+            Equal("作業用", MonitorKey("Win+Shift+2").Cells[2].Value);
+            Equal("ファイル保存", MonitorKey("Win+Shift+0").Cells[3].Value);
+            Equal(AppSettings.DefaultLastRecipeShortcut, recipe.Value);
+            Equal(0, saves.Count);
+            CaptureCommandClick(page, "RevertPageSettings");
+            Equal(1, shortcuts.Rows.Count);
+            Equal("Ctrl+F9", recipe.Value);
+            Equal(0, saves.Count);
+
             form.ResetSelectedPage();
-            Equal(5, ((DataGridView)editor).Rows.Count);
-            Equal(1, writes);
-            Equal(AppSettings.DefaultLastRecipeShortcut, Field<HotkeyEditor>(form, "LastRecipeShortcut").Value);
+            recipe.Value = "Win+Shift+1";
+            CaptureCommandClick(page, "SavePresetCaptureShortcuts");
+            Check(Field<TextBox>(form, "Status").Text.Contains("重複", StringComparison.Ordinal), "再撮影キーとの競合を拒否しなかった");
+            Equal(0, saves.Count);
+            recipe.Value = AppSettings.DefaultLastRecipeShortcut;
+            CaptureCommandClick(page, "SavePresetCaptureShortcuts");
+            var saved = saves.Single();
+            Equal(AppSettings.DefaultLastRecipeShortcut, saved.LastRecipeShortcut);
+            Equal(customMonitor, saved.SavedRegions.Single(region => region.Id == customMonitor.Id));
+            Check(saved.SavedRegions.Any(region => region.Id == detachedMonitor.Id), "未接続の入力プリセットを消した");
+            var file = saved.CapturePresets.Single(preset => preset.BuiltInKey == PresetSettings.InitialFileOutputKey);
+            Equal(OutputDestination.File, file.Destination);
+            Equal("1,2,10", BoundMonitors(saved));
+
+            monitors = [Display(2)];
+            form.ResetSelectedPage();
+            CaptureCommandClick(page, "SavePresetCaptureShortcuts");
+            Equal("2", BoundMonitors(saves.Last()));
+            Equal(saved.SavedRegions.Length, saves.Last().SavedRegions.Length);
+
+            DataGridViewRow MonitorKey(string key) => shortcuts.Rows.Cast<DataGridViewRow>()
+                .SingleOrDefault(row => Equals(row.Cells[0].Value, KeyDisplay.Binding(key)))
+                ?? throw new InvalidOperationException($"{key} がありません。{Field<TextBox>(form, "Status").Text}");
+            static ActiveCaptureMonitor Display(int number) => new(number, $"DISPLAY{number}", $"検証用{number}",
+                new Rectangle(number * 1920, 0, 1920, 1080), number == 1);
+            static string BoundMonitors(AppSettings settings) => string.Join(",", settings.PresetCaptureShortcuts!
+                .Join(settings.SavedRegions.Where(region => region.Monitor is not null),
+                    row => row.InputPresetId, region => region.Id, (_, region) => region.Monitor!.Number).Order());
         });
 
         static T Field<T>(SettingsForm form, string name) where T : Control => (T)form.Controls.Find(name, true).Single();

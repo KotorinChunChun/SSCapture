@@ -281,12 +281,47 @@ internal static class PresetSettings
         foreach (var display in monitors.Where(display => display.Number is >= 1 and <= 10))
         {
             string key = MonitorShortcutKey(display.Number);
-            if (settings.SavedRegions.FirstOrDefault(region => region.BuiltInKey == MonitorKeyPrefix + display.Number &&
-                region.Mode == CaptureMode.Monitor && region.Monitor?.Number == display.Number) is { } input &&
+            if (FindMonitorInput(settings.SavedRegions, display.Number) is { } input &&
                 used.Add(HotkeyBinding.Parse(key)))
                 rows.Add(new(key, input.Id, output.Id));
         }
         return rows.ToArray();
+    }
+
+    internal static AppSettings AddMissingMonitorShortcutPresets(AppSettings settings, IReadOnlyList<ActiveCaptureMonitor> monitors)
+    {
+        var numbers = monitors.Select(monitor => monitor.Number).Where(number => number is >= 1 and <= 10).Distinct().ToArray();
+        if (numbers.Length == 0) return settings;
+
+        var inputs = settings.SavedRegions.ToList();
+        foreach (int number in numbers)
+        {
+            if (FindMonitorInput(inputs, number) is not null) continue;
+            var template = MonitorInput(number);
+            inputs.Add(template with
+            {
+                Id = UniqueId(template.Id, inputs.Select(preset => preset.Id)),
+                Name = UniqueName(template.Name, inputs.Select(preset => preset.Name)),
+                BuiltInKey = inputs.Any(preset => preset.BuiltInKey == template.BuiltInKey) ? null : template.BuiltInKey
+            });
+        }
+        var outputs = settings.CapturePresets;
+        if (!outputs.Any(preset => preset.BuiltInKey == InitialFileOutputKey))
+        {
+            var template = new AppSettings().EnsurePresets().CapturePresets.Single(preset => preset.BuiltInKey == InitialFileOutputKey);
+            outputs = [.. outputs, template with
+            {
+                Id = UniqueId(template.Id, outputs.Select(preset => preset.Id)),
+                Name = UniqueName(template.Name, outputs.Select(preset => preset.Name))
+            }];
+        }
+        return settings with { SavedRegions = inputs.ToArray(), CapturePresets = outputs };
+    }
+
+    private static SavedRegion? FindMonitorInput(IEnumerable<SavedRegion> inputs, int number)
+    {
+        var matching = inputs.Where(preset => preset.Mode == CaptureMode.Monitor && preset.Monitor?.Number == number);
+        return matching.FirstOrDefault(preset => preset.BuiltInKey == MonitorKeyPrefix + number) ?? matching.FirstOrDefault();
     }
 
     internal static string MonitorShortcutKey(int number) => $"Win+Shift+{number % 10}";

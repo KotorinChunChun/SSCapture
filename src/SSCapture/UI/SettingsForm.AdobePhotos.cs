@@ -15,7 +15,7 @@ internal sealed partial class SettingsForm
             using var dialog = new AdobePhotosForm(new AdobeExpressPhotos(new AdobePhotosWindows()));
             dialog.ShowDialog(this);
         };
-        keys.Controls.Add(button, 0, 1);
+        keys.Controls.Add(button, 0, 2);
         keys.SetColumnSpan(button, 2);
     }
 }

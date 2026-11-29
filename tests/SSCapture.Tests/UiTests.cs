@@ -140,9 +140,8 @@ internal static partial class Program
             var basic = SettingsApplyButton(form, "基本");
             var notice = SettingsApplyButton(form, "通知");
             var before = SettingsApplyButton(form, "ショートカット", "1点目");
-            var instant = SettingsApplyButton(form, "ショートカット", "即時撮影キー");
             var drag = SettingsApplyButton(form, "ショートカット", "2点目");
-            Check(new[] { basic, notice, before, instant, drag }.All(button => button.Text == "適用" && !button.Enabled),
+            Check(new[] { basic, notice, before, drag }.All(button => button.Text == "適用" && !button.Enabled),
                 "未変更なのに適用できる");
             var dim = (CheckBox)form.Controls.Find("DimCaptureBackground", true).Single();
             var duration = (NumericUpDown)form.Controls.Find("NotificationDurationSeconds", true).Single();
@@ -307,7 +306,7 @@ internal static partial class Program
             ((CheckBox)form.Controls.Find("KeepHistory", true).Single()).Checked = false;
             ((HotkeyEditor)form.Controls.Find("LastRecipeShortcut", true).Single()).Value = "Ctrl+F11";
             ApplySettingsPage(form, "履歴");
-            ApplySettingsPage(form, "ショートカット", "即時撮影キー");
+            CaptureCommandClick(form, "SavePresetCaptureShortcuts");
             Check(saved is not null, "設定未保存"); Equal(321, saved!.FixedWidth); Equal(123, saved.FixedHeight);
             Check(saved.IncludeCursor && !saved.KeepHistory, "チェック項目が反映されない");
             Equal(CaptureAnchor.BottomRight, saved.FixedCaptureAnchor);
@@ -350,19 +349,20 @@ internal static partial class Program
             }, value => { saved = value; return null; }, _ => { }, () => []);
             var groups = (TabControl)form.Controls.Find("ShortcutGroups", true).Single();
             Check(groups.TabPages.Cast<TabPage>().Select(page => page.Text).SequenceEqual(
-                ["PC作業中", "即時撮影キー", "1点目", "2点目"]), "ショートカットの分類が不正");
+                ["PC作業中", "1点目", "2点目"]), "ショートカットの分類が不正");
             var pc = groups.TabPages[0];
             Check(Descendants(pc).OfType<HotkeyEditor>().Select(editor => editor.Name).ToHashSet().SetEquals(
-                ["PresetCaptureShortcut"]),
+                ["LastRecipeShortcut", "PresetCaptureShortcut"]),
                 "PC作業中のショートカット欄が不正");
-            Check(groups.TabPages[1].Controls.Find("LastRecipeShortcut", true).Length == 1, "再撮影キーが即時撮影キーにない");
+            var recipeKey = pc.Controls.Find("LastRecipeShortcut", true).Single();
+            Equal(0, ((TableLayoutPanel)recipeKey.Parent!).GetRow(recipeKey));
             Check(!Descendants(pc).Any(control => control.Name.StartsWith("CaptureMouse", StringComparison.Ordinal)), "PC作業中にクリック欄がある");
 
             CaptureModifiers[] modifiers = [CaptureModifiers.Ctrl, CaptureModifiers.Shift, CaptureModifiers.Alt, CaptureModifiers.Win];
-            for (int group = 2; group <= 3; group++)
+            for (int group = 1; group <= 2; group++)
             {
                 var page = groups.TabPages[group];
-                string prefix = group == 2 ? "CaptureBeforeKeys" : "CaptureKeys";
+                string prefix = group == 1 ? "CaptureBeforeKeys" : "CaptureKeys";
                 var grid = (TableLayoutPanel)page.Controls.Find(prefix + "Grid", true).Single();
                 var description = (Label)page.Controls.Find("ShortcutStageDescription", true).Single();
                 Check(description.Text.Contains("1点目") && description.Dock == DockStyle.Top, "操作段階の説明がない");
@@ -378,8 +378,8 @@ internal static partial class Program
                         Equal(column >= row, combo.Enabled);
                     }
                 }
-                Equal(group == 3, page.Controls.Find("CaptureKeysSpace", true).Length == 1);
-                Equal(group == 2 ? 4 : 3, Descendants(page).OfType<ComboBox>().Count(combo => combo.Name.StartsWith("CaptureMouse", StringComparison.Ordinal)));
+                Equal(group == 2, page.Controls.Find("CaptureKeysSpace", true).Length == 1);
+                Equal(group == 1 ? 4 : 3, Descendants(page).OfType<ComboBox>().Count(combo => combo.Name.StartsWith("CaptureMouse", StringComparison.Ordinal)));
             }
 
             ComboBox Choice(string name) => (ComboBox)groups.Controls.Find(name, true).Single();

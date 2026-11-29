@@ -31,6 +31,7 @@ internal sealed partial class SettingsForm : BrandedForm
     private readonly Func<AppSettings, string?> save;
     private readonly Func<string?>? restartAsAdministrator;
     private readonly Func<Task<string?>>? resetAllSettings;
+    private readonly Func<IReadOnlyList<ActiveCaptureMonitor>> listMonitors;
     private readonly CapturePresetEditor presetEditor;
     private readonly PresetCaptureShortcutEditor presetShortcutEditor;
     private readonly TabControl shortcutTabs;
@@ -54,7 +55,8 @@ internal sealed partial class SettingsForm : BrandedForm
         Func<IReadOnlyList<DisplayLayout>>? regionDisplays = null, IStartupRegistration? startupRegistration = null,
         AppSettings? lastOutputSettings = null, Action<string>? exportSettings = null,
         Func<AppSettings, string?>? importSettings = null, Func<string?>? restartAsAdministrator = null,
-        Func<Task<string?>>? resetAllSettings = null, Action? openSettingsDirectory = null)
+        Func<Task<string?>>? resetAllSettings = null, Action? openSettingsDirectory = null,
+        Func<IReadOnlyList<ActiveCaptureMonitor>>? listMonitors = null)
         : base("設定")
     {
         settings = settings.UpdateDefaultProjections();
@@ -66,6 +68,7 @@ internal sealed partial class SettingsForm : BrandedForm
         save = onSave;
         this.restartAsAdministrator = restartAsAdministrator;
         this.resetAllSettings = resetAllSettings;
+        this.listMonitors = listMonitors ?? MonitorCaptureTarget.ReadDisplays;
         this.now = now ?? (() => DateTimeOffset.Now);
         Name = "SettingsForm";
         MinimizeBox = false;
@@ -128,12 +131,15 @@ internal sealed partial class SettingsForm : BrandedForm
         tabs.TabPages.Add(shortcutPage);
         var keys = Page(shortcutTabs, "PC作業中");
         workShortcutPage = (TabPage)keys.Parent!;
-        keys.RowCount = 2;
+        keys.ColumnStyles[0].Width = 196;
+        keys.RowCount = 3;
         keys.RowStyles.Clear();
+        keys.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
         keys.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         keys.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        lastRecipeKey = KeyField(keys, "直前の設定で再撮影", "LastRecipeShortcut", settings.LastRecipeShortcut, 0);
         presetShortcutEditor = new PresetCaptureShortcutEditor(settings.PresetCaptureShortcuts ?? [], SaveWorkingShortcuts);
-        keys.Controls.Add(presetShortcutEditor, 0, 0);
+        keys.Controls.Add(presetShortcutEditor, 0, 1);
         keys.SetColumnSpan(presetShortcutEditor, 2);
         AddAdobePhotosShortcutAction(keys);
         captureBeforeKeys = new CaptureKeyEditor(settings.CaptureBeforeKeys, settings.CaptureMouse, beforeSelection: true);
@@ -162,18 +168,6 @@ internal sealed partial class SettingsForm : BrandedForm
         historyButton.Width = 144; historyButton.Enabled = openHistory is not null;
         historyButton.Click += (_, _) => openHistory?.Invoke();
         Add(historyPage, "管理", historyButton, 3);
-        var instant = Page(shortcutTabs, "即時撮影キー");
-        var instantPage = (TabPage)instant.Parent!;
-        shortcutTabs.TabPages.Remove(instantPage);
-        shortcutTabs.TabPages.Insert(1, instantPage);
-        ((TabPage)instant.Parent!).AutoScroll = true;
-        instant.Dock = DockStyle.Top;
-        instant.Height = 40;
-        instant.ColumnStyles[0].Width = 196;
-        instant.RowCount = 1;
-        instant.RowStyles.Clear();
-        for (int row = 0; row < instant.RowCount; row++) instant.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
-        lastRecipeKey = KeyField(instant, "直前の設定で再撮影", "LastRecipeShortcut", settings.LastRecipeShortcut, 0);
         var audio = Page(tabs, "録画・音声");
         systemAudio = Toggle(audio, "PCの再生音", "SystemAudio", "録音する", settings.RecordSystemAudio, 0);
         micAudio = Toggle(audio, "マイク", "MicrophoneAudio", "録音する", settings.RecordMicrophone, 1);
@@ -280,7 +274,8 @@ internal sealed partial class SettingsForm : BrandedForm
         var inputPresetPage = new TabPage("入力プリセット") { BackColor = BackColor, Padding = new Padding(4) };
         inputPresetEditor = new RegionManagerForm(settings.SavedRegions, lastRegion,
             size => PickInputRegion(size, settings.FixedCaptureAnchor), CommitInputs, regionDisplays,
-            selectAnchoredRegion: PickInputRegion, embedded: true, profileSettings: settings, openPresetShortcuts: id => ShowPresetShortcuts(inputId: id));
+            selectAnchoredRegion: PickInputRegion, embedded: true, profileSettings: settings,
+            openPresetShortcuts: id => ShowPresetShortcuts(inputId: id), monitorDisplays: this.listMonitors);
         inputPresetPage.Controls.Add(inputPresetEditor); tabs.TabPages.Add(inputPresetPage); inputPresetEditor.Show();
         inputPresetEditor.AttachRecordingSettings(systemAudio, micAudio, microphone);
         workShortcutPage.VisibleChanged += (_, _) =>
@@ -489,7 +484,14 @@ internal sealed partial class SettingsForm : BrandedForm
 
     internal void UpdateLastRegion(SavedRegion? region) => inputPresetEditor.UpdateLastRegion(region);
 
-    private void RefreshPresetShortcutChoices() => presetShortcutEditor.RefreshPresets(inputPresetEditor.Regions, presetEditor.Presets);
+    private void RefreshPresetShortcutChoices()
+    {
+        var inputs = inputPresetEditor.Regions;
+        var outputs = presetEditor.Presets;
+        presetShortcutEditor.RefreshPresets(
+            [.. inputs, .. shortcutResetInputs.ExceptBy(inputs.Select(preset => preset.Id), preset => preset.Id)],
+            shortcutResetOutput is { } output && outputs.All(preset => preset.Id != output.Id) ? [.. outputs, output] : outputs);
+    }
 
     public void SetStatus(StatusMessage? message)
     {
@@ -521,10 +523,27 @@ internal sealed partial class SettingsForm : BrandedForm
     }
     private void SaveWorkingShortcuts()
     {
+        var rows = presetShortcutEditor.Rows;
+        var addedInputs = shortcutResetInputs.Where(input => rows.Any(row => row.InputPresetId == input.Id) &&
+            committed.SavedRegions.All(preset => preset.Id != input.Id)).ToArray();
+        var addedOutput = shortcutResetOutput is { } output && rows.Any(row => row.OutputPresetId == output.Id)
+            && committed.CapturePresets.All(preset => preset.Id != output.Id) ? output : null;
         var error = CommitEditorSettings(committed with
         {
-            PresetCaptureShortcuts = presetShortcutEditor.Rows
+            PresetCaptureShortcuts = rows,
+            LastRecipeShortcut = lastRecipeKey.Value,
+            SavedRegions = addedInputs.Length == 0 ? committed.SavedRegions : [.. committed.SavedRegions, .. addedInputs],
+            CapturePresets = addedOutput is null ? committed.CapturePresets : [.. committed.CapturePresets, addedOutput]
         });
+        if (error is null)
+        {
+            shortcutResetInputs = [];
+            shortcutResetOutput = null;
+            if (addedInputs.Length != 0) inputPresetEditor.LoadRestoredRegions(committed.SavedRegions);
+            if (addedOutput is not null)
+                presetEditor.LoadPresets(committed.CapturePresets, committed.CapturePresets.Single(preset => preset.IsDefault).Id);
+            RefreshPresetShortcutChoices();
+        }
         SetStatus(error ?? "PC作業中のショートカットを保存しました。", error is not null);
     }
 
