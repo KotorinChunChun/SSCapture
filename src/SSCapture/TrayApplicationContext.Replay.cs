@@ -39,7 +39,7 @@ internal sealed partial class TrayApplicationContext
                 using var scrollImage = captureScroll.Image;
                 StoreStatus(await InstantCapture.DeliverAsync(scrollImage, captureSettings, capturedAt, output, regionName: "再撮影",
                     captureBounds: bounds, metadata: captureScroll.Metadata, preserveOutputs: true,
-                    replaySource: new CaptureReplaySource.Scroll(bounds)));
+                    replaySource: new CaptureReplaySource.Scroll(bounds, target)));
                 return;
             }
             var capture = await InstantCapture.TakeWithContextAsync(bounds, captureSettings);

@@ -1,10 +1,118 @@
+using System.Runtime.InteropServices;
+using SSCapture.Capture;
 using SSCapture.Services;
+using SSCapture.UI;
 
 namespace SSCapture.Tests;
 internal static partial class Program
 {
+    [DllImport("kernel32.dll", EntryPoint = "GetCurrentThreadId")]
+    private static extern uint GetNamingTestThreadId();
+
     static partial void NamingTests()
     {
+        Run("対象ウィンドウ名は安全なリテラルとして静止画・録画に使う", () =>
+        {
+            var at = DateTimeOffset.Now;
+            const string pattern = "{apptitle}_{exename}_{##}.{ext}";
+            var window = new CaptureWindowName(" ../資料:集計?\r\n{ocr}.png ", "client.exe");
+            FileNamePattern.Validate(pattern, "_");
+            var plan = new FileNamePlan(pattern, at, CaptureIntent.Screenshot, Window: window);
+            Equal("..資料集計{ocr}.png_client.exe_01.png", plan.Candidate(0));
+            Equal("..資料集計{ocr}.png_client.exe_02.mp4", (plan with { Intent = CaptureIntent.Recording }).Candidate(1));
+            Equal("_CON.png", FileNamePattern.Expand("C{apptitle}", at, CaptureIntent.Screenshot, window: new("ON", null)));
+            Equal("資料.png.png", FileNamePattern.Expand("{apptitle}", at, CaptureIntent.Screenshot, window: new("資料.png", null)));
+            Equal("タイトルなし_実行ファイル名なし.png",
+                FileNamePattern.Expand("{apptitle}_{exename}", at, CaptureIntent.Screenshot, window: new("..?:", null)));
+            Equal("タイトルなし_client.exe.png",
+                FileNamePattern.Expand("{apptitle}_{exename}", at, CaptureIntent.Screenshot, window: new("", "client.exe")));
+            Equal(new string('名', 99) + ".png",
+                FileNamePattern.Expand("{apptitle}", at, CaptureIntent.Screenshot, window: new(new string('名', 99) + "😀", null)));
+            Equal(new string('a', 96) + ".exe.png",
+                FileNamePattern.Expand("{exename}", at, CaptureIntent.Screenshot, window: new(null, new string('a', 120) + ".exe")));
+        });
+        Run("非表示の検証ウィンドウから対象プロセスの実行ファイル名を読む", () =>
+        {
+            using var window = new Form { Text = "選択時の資料" };
+            nint handle = window.Handle;
+            uint pid = (uint)Environment.ProcessId;
+            var selected = new CaptureWindow(window.Bounds, window.Text, handle, pid, GetNamingTestThreadId());
+            window.Text = "撮影後の別タイトル";
+            Equal(new CaptureWindowName("選択時の資料", Path.GetFileName(Environment.ProcessPath)), CaptureWindowName.Read(selected));
+            Equal(new CaptureWindowName("選択時の資料", null), CaptureWindowName.Read(selected with { ProcessId = 0 }));
+        });
+        Run("再撮影の命名対象は単一ウィンドウとそのコントロールに限定する", () =>
+        {
+            Rectangle bounds = new(0, 0, 30, 20);
+            var selected = new CaptureWindow(bounds, "選び直した資料", 123, 456, 789);
+            var other = selected with { Handle = 321, Title = "別のウィンドウ" };
+            CaptureWindowName? Read(CaptureWindow? target)
+            {
+                Equal(selected, target);
+                return new(target!.Title, "selected.exe");
+            }
+            var hit = new CaptureControlTarget(selected, bounds, null);
+            foreach (CaptureReplaySource source in new CaptureReplaySource[]
+            {
+                new CaptureReplaySource.Windows([selected], false, false),
+                new CaptureReplaySource.Control(selected, null, false),
+                new CaptureReplaySource.ControlGroup([hit, hit with { Bounds = Rectangle.Inflate(bounds, -1, -1) }], false),
+                new CaptureReplaySource.Scroll(bounds, selected)
+            })
+                Equal(new CaptureWindowName(selected.Title, "selected.exe"), CaptureWindowName.FromSource(source, Read));
+            foreach (CaptureReplaySource? source in new CaptureReplaySource?[]
+            {
+                null, new CaptureReplaySource.Monitors([bounds]),
+                new CaptureReplaySource.Windows([selected, other], false, false),
+                new CaptureReplaySource.ControlGroup([hit, hit with { Window = other }], true)
+            })
+                Equal<CaptureWindowName?>(null, CaptureWindowName.FromSource(source, _ => throw new InvalidOperationException("単一対象なし")));
+        });
+        Run("ウィンドウ名を使った保存・未保存の受け渡しは同名を上書きしない", () => WithOutputDirectory(directory => RunOutputTask(async () =>
+        {
+            var settings = OutputSettings(directory) with
+            {
+                ImageEditorPath = CreateFakeEditor(directory), FileNamePattern = "{apptitle}_{exename}.{ext}",
+                DefaultDestination = OutputDestination.File, OpenFolderAfterSave = false
+            };
+            using var image = OutputImage();
+            var probe = new OutputProbe();
+            using var output = probe.Router(directory);
+            var naming = new CaptureWindowName("集計 & 人数{file}", "target.exe");
+            const string stem = "集計 & 人数{file}_target.exe";
+            for (int attempt = 0; attempt < 2; attempt++)
+                await InstantCapture.DeliverAsync(image, settings, DateTimeOffset.Now, output, namingWindow: naming);
+            Check(File.Exists(Path.Combine(settings.SaveDirectory, stem + ".png")), "最初の出力名");
+            Check(File.Exists(Path.Combine(settings.SaveDirectory, stem + "_0001.png")), "衝突時の採番");
+            await InstantCapture.DeliverAsync(image, settings with { DefaultDestination = OutputDestination.ExternalApp },
+                DateTimeOffset.Now, output, preserveOutputs: true, namingWindow: naming);
+            var launch = probe.Launches.Single();
+            Check(!launch.UseShellExecute, "実行ファイルを直接起動する");
+            Equal(stem + ".png", Path.GetFileName(launch.ArgumentList.Single()));
+        })));
+        Run("出力プリセットとOCR画面はウィンドウ名のプレビューを更新", () =>
+        {
+            var settings = new AppSettings().ApplyDefaults();
+            using var editor = new CapturePresetEditor(settings, () => settings);
+            editor.Controls.Find("FileNamePattern", true).Single().Text = "{apptitle}_{exename}.{ext}";
+            var preview = editor.Controls.Find("FileNamePatternPreview", true).Single();
+            Equal("資料_sample.exe.png", preview.Text);
+            var directory = new TextBox();
+            var tools = editor.AddSaveTools(directory, _ => { });
+            var grid = (TableLayoutPanel)preview.Parent!;
+            Check(grid.GetRow(directory) < grid.GetRow(preview) && grid.GetRow(preview) < grid.GetRow(tools),
+                "ファイル名のプレビューがOCRの設定または保存先ボタンと同じ行にあります。");
+            using var image = new Bitmap(4, 4);
+            foreach (var intent in Enum.GetValues<CaptureIntent>())
+            {
+                using var form = new OcrNameForm(image, settings, intent, DateTimeOffset.Now,
+                    namingWindow: new("ウィンドウ:資料", "target.exe"));
+                form.Controls.Find("OcrFileNamePattern", true).Single().Text = "{apptitle}_{exename}_{ocr}.{ext}";
+                form.Controls.Find("OcrText1", true).Single().Text = "東 京";
+                string extension = intent == CaptureIntent.Screenshot ? ".png" : ".mp4";
+                Equal("ウィンドウ資料_target.exe_東京" + extension, form.Controls.Find("FileNamePreview", true).Single().Text);
+            }
+        });
         Run("空OCRは拡張子直前のアンダースコアと変数だけ省略", () =>
         {
             var time = new DateTimeOffset(2026, 10, 10, 12, 34, 56, TimeSpan.FromHours(9));

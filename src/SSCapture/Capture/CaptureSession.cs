@@ -1616,7 +1616,17 @@ internal sealed partial class SessionController
                 selection = selection with { ReplaySource = new CaptureReplaySource.Windows(roots ?? [target], useWindowSource, groupWindows, singleWindow)
                     { TargetMargin = selection.TargetMargin, ClientAreaOnly = clientOnly } };
         }
-        selection = selection with { RegionName = selectedInput.Name };
+        bool useWindowName = !options.SelectionOnly && (Services.FileNamePattern.UsesWindowName(OutputSettings.FileNamePattern)
+            || Services.FileNamePattern.RequiresOcrNaming(Destination, OutputSettings.FileNamePattern));
+        selection = selection with
+        {
+            RegionName = selectedInput.Name,
+            NamingWindow = useWindowName && !entireMonitor && Mode != CaptureMode.Scroll
+                ? Services.CaptureWindowName.Read(controlGroup is not null
+                    ? Services.CaptureWindowName.Single(controlGroup.Targets.Select(hit => hit.Window))
+                    : roots is { Count: > 1 } ? null : target)
+                : null
+        };
         completed = true;
         using WindowCapturePreview? confirmedPreview = useLiveWindowSource && roots is null && target is not null
             && windowPreview?.Target == target && windowPreview.ClientAreaOnly == clientOnly
@@ -1650,13 +1660,15 @@ internal sealed partial class SessionController
                 Rectangle viewport = selection.Bounds;
                 Point center = new(viewport.X + viewport.Width / 2, viewport.Y + viewport.Height / 2);
                 var settings = confirmedSettings;
+                var scrollTarget = scrollCollector is null ? findWindow?.Invoke(center) : null;
+                var namingWindow = useWindowName ? Services.CaptureWindowName.Read(scrollTarget) : null;
                 var scroll = scrollCollector is null
-                    ? await ScrollCapture.CollectAsync(viewport, settings, findWindow?.Invoke(center)?.Handle ?? 0, Snapshot.Context?.FocusedElement)
+                    ? await ScrollCapture.CollectAsync(viewport, settings, scrollTarget?.Handle ?? 0, Snapshot.Context?.FocusedElement)
                     : await scrollCollector(viewport, settings);
                 if (scroll is { } capture)
                     completion.TrySetResult(new CaptureOutcome(capture.Image, selection with
                     {
-                        ReplaySource = new CaptureReplaySource.Scroll(viewport)
+                        ReplaySource = new CaptureReplaySource.Scroll(viewport, scrollTarget), NamingWindow = namingWindow
                     }, outputSettings: settings, metadata: capture.Metadata,
                         captureStartedAt: options.StartWasDelayed ? Snapshot.CapturedAt : null));
                 else

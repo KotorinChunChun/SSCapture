@@ -128,11 +128,11 @@ internal sealed partial class TrayApplicationContext
             string regionName = outcome.Selection.RegionName ?? "撮影";
             FileNamePlan? namePlan = new(captureSettings.FileNamePattern, capturedAt, intent,
                 intent == CaptureIntent.Recording && FileNamePattern.UsesOcr(captureSettings.FileNamePattern) ? "OCRなし" : "",
-                Region: regionName);
+                Region: regionName, Window: outcome.Selection.NamingWindow);
             if (intent == CaptureIntent.Recording && FileNamePattern.RequiresOcrNaming(outcome.Selection.Destination, captureSettings.FileNamePattern))
             {
                 using var naming = new OcrNameForm(outcome.Image ?? throw new InvalidOperationException("OCR用画像がありません。"),
-                    captureSettings, intent, capturedAt, regionName: regionName);
+                    captureSettings, intent, capturedAt, regionName: regionName, namingWindow: outcome.Selection.NamingWindow);
                 namingForm = naming;
                 DialogResult result;
                 try
@@ -168,7 +168,7 @@ internal sealed partial class TrayApplicationContext
                 {
                     try
                     {
-                        return await RequestScreenshotFileNameAsync(namingImage, captureSettings, capturedAt, regionName);
+                        return await RequestScreenshotFileNameAsync(namingImage, captureSettings, capturedAt, regionName, outcome.Selection.NamingWindow);
                     }
                     finally
                     {
@@ -202,9 +202,9 @@ internal sealed partial class TrayApplicationContext
         }
     }
 
-    private Task<ScreenshotFileName?> RequestScreenshotFileNameAsync(Bitmap image, AppSettings captureSettings, DateTimeOffset capturedAt, string regionName)
+    private Task<ScreenshotFileName?> RequestScreenshotFileNameAsync(Bitmap image, AppSettings captureSettings, DateTimeOffset capturedAt, string regionName, CaptureWindowName? namingWindow)
     {
-        using var naming = new OcrNameForm(image, captureSettings, CaptureIntent.Screenshot, capturedAt, regionName: regionName);
+        using var naming = new OcrNameForm(image, captureSettings, CaptureIntent.Screenshot, capturedAt, regionName: regionName, namingWindow: namingWindow);
         namingForm = naming;
         try
         {

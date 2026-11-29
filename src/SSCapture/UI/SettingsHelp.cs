@@ -67,7 +67,7 @@ internal static class SettingsHelp
         ["WhitePaddingPixels"] = "静止画の外側に上下左右同じ幅の白枠を追加します。0～4096物理px、0で余白なし。空欄のときは0pxです。旧版で入力プリセットに余白を設定していた場合は、空欄のままならその値を使います。",
         ["ScreenshotColorDepth"] = "静止画を最大256色（8ビット）または16色（4ビット）へ減色します。PNGはパレット形式で保存。コピー・外部アプリ・履歴にも同じ色を使用します。寸法・白余白・完全透明領域を保持し、録画は変更しません。写真やグラデーションは色が変わります。",
         ["CapturePresetEditor"] = "出力先・白い余白・減色・外部アプリ・保存先・命名・OCR・撮影情報の組合せを登録し、変更確定時に自動保存します。撮影中の適用や個別変更は今回だけです。",
-        ["FileNamePattern"] = "保存ファイルや受け渡しキャッシュの名前を組み立てます。{yyyymmdd}は年月日、{hhmmss}は時分秒、{ocr}は画像から選んだ文字列、{region}は範囲名です。{#}は連番、{##}は2桁の連番です。例: {yyyymmdd}_{hhmmss}_{##}.png。録画は.mp4で保存します。",
+        ["FileNamePattern"] = "保存ファイルや受け渡しキャッシュの名前を組み立てます。{yyyymmdd}は年月日、{hhmmss}は時分秒、{ocr}は画像から選んだ文字列、{region}は範囲名、{apptitle}は撮影対象のウィンドウ名、{exename}は実行ファイル名（拡張子付き）です。単一の対象がない場合や取得できない場合は「タイトルなし」「実行ファイル名なし」を使います。{#}は連番、{##}は2桁の連番です。{ext}は静止画ならpng、録画ならmp4になります。例: {yyyymmdd}_{hhmmss}_{##}.{ext}。",
         ["OcrSeparator"] = "OCRで選んだ複数の文字列の間に入れる文字です。例: _ を指定すると、文字列をアンダースコアでつなぎます。ファイル名に使用できない文字は指定できません。",
         ["OneOcrDirectory"] = "OneOCRのエンジンとモデルがあるフォルダの完全パスです。すべての出力プリセットで共通です。空欄のときはSnipping Toolから自動検出します。OCRを使う命名パターンで必要になります。",
         ["FixedWidth"] = "固定サイズモードの横幅です。単位は画像の物理ピクセルで、1～32768pxを指定できます。幅と高さの積は1億画素以内にしてください。",
@@ -143,7 +143,6 @@ internal static class SettingsHelp
                 """;
         if (name == "PreviewRegion") return "登録した位置と寸法の枠だけを表示します。位置が未指定の場合は利用できません。先に座標を指定するか範囲を選んでください。撮影や設定保存は行いません。";
         if (name == "CaptureKeysWheelAdjustRectangle") return "ドラッグ開始後、2点クリックの終点待ち、固定枠の確定前に、ホイール上で四辺を各1物理px広げ、下で縮めます。";
-        if (name == "FileNamePattern") return "{yyyymmdd} 年月日 / {hhmmss} 時分秒 / {ext} 静止画png・録画mp4 / {ocr} OCR文字列 / {region} 範囲名 / {#}・{##} 連番。例: {yyyymmdd}_{hhmmss}.{ext}";
         if (Descriptions.TryGetValue(name, out string? description)) return description;
         if (name == "SnapDistancePixels") return $"ウィンドウ枠やデスクトップ（モニター）の端・角にスナップする距離です。既定値は{SelectionSnap.Distance}pxです。";
         if (name == "GridStepPixels") return $"例えば10pxにすると、グリッドスナップで矩形の幅と高さを10px単位で調整します。既定値は{AppSettings.DefaultGridStepPixels}pxです。\n一時使用にも同じ間隔を使います。「グリッドスナップを既定でON」がOFFでも変更できます。";

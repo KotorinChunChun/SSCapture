@@ -75,7 +75,7 @@ internal static partial class Program
             var preset = settings.CapturePresets.First(p => p.IsDefault) with
             {
                 Id = "fixture-output", Name = "描画領域テスト", IsDefault = false,
-                Destination = OutputDestination.File, SaveDirectory = directory, FileNamePattern = "client.{ext}", WhitePaddingPixels = 2,
+                Destination = OutputDestination.File, SaveDirectory = directory, FileNamePattern = "{apptitle}_{exename}.{ext}", WhitePaddingPixels = 2,
                 OpenFolderAfterSave = false, MetadataMode = CaptureMetadataMode.None
             };
             settings = settings with { CapturePresets = [.. settings.CapturePresets, preset] };
@@ -98,11 +98,11 @@ internal static partial class Program
                     }
                     original.SetPixel(11, 8, Color.Green);
                     var image = IsolatedWindowCapture.CropClientFrame(original, first.Bounds, client);
-                    return Task.FromResult(new WindowReplayFrame(image, client, null, first.Title,
+                    return Task.FromResult(new WindowReplayFrame(image, client, null, "別の表示名",
                         new CaptureReplaySource.Windows([target], true, false, true) { ClientAreaOnly = true }));
                 });
             Check(exit == 0, reason ?? "ウィンドウの撮影画像を出力できなかった");
-            using var saved = new Bitmap(Path.Combine(directory, "client.png"));
+            using var saved = new Bitmap(Path.Combine(directory, "資料 A_実行ファイル名なし.png"));
             Equal(new Size(14, 10), saved.Size);
             Equal(Color.White.ToArgb(), saved.GetPixel(0, 0).ToArgb());
             Equal(Color.Blue.ToArgb(), saved.GetPixel(2, 2).ToArgb());

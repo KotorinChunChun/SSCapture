@@ -53,6 +53,7 @@ internal sealed record CaptureSelection(
     string? RegionName = null)
 {
     internal int? TargetMargin { get; init; }
+    internal SSCapture.Services.CaptureWindowName? NamingWindow { get; init; }
 }
 
 internal enum CaptureSettingsDestination { General, InputPreset, OutputPreset, Shortcut }

@@ -296,11 +296,16 @@ internal static class CaptureNative
 
     internal static void RequireWindowIdentity(CaptureWindow target)
     {
-        uint thread = GetWindowThreadProcessId(target.Handle, out uint process);
-        if (thread == 0 || thread != target.ThreadId || process != target.ProcessId)
+        if (!MatchesWindowIdentity(target))
             throw new InvalidOperationException("選択したウィンドウは利用できなくなりました。選び直してください。");
         if (!IsWindowVisible(target.Handle) || IsIconic(target.Handle))
             throw new InvalidOperationException("選択したウィンドウが非表示か最小化されています。表示してから撮影してください。");
+    }
+
+    internal static bool MatchesWindowIdentity(CaptureWindow target)
+    {
+        uint thread = GetWindowThreadProcessId(target.Handle, out uint process);
+        return thread != 0 && thread == target.ThreadId && process == target.ProcessId;
     }
 
     internal static Rectangle RequireClientBounds(CaptureWindow target)

@@ -130,7 +130,20 @@ internal sealed class CapturePresetEditor : UserControl
         pattern = new TextBox { Name = "FileNamePattern" }; Add(naming, "命名パターン", pattern, 1);
         separator = new TextBox { Name = "OcrSeparator" }; Add(naming, "OCR区切り", separator, 2);
         openFolder = Toggle("保存フォルダを開く", "OpenFolderAfterSave"); Add(naming, "保存後", openFolder, 3);
-        var help = new Label { Text = "{yyyymmdd} 年月日 / {hhmmss} 時分秒 / {ext} png・mp4\n{ocr} OCR文字列 / {region} 範囲名 / {#}・{##} 連番", Dock = DockStyle.Fill }; naming.Controls.Add(help, 0, 6); naming.SetColumnSpan(help, 2); naming.SetRowSpan(help, 2);
+        var preview = new Label { Name = "FileNamePatternPreview", Dock = DockStyle.Fill, AutoEllipsis = true,
+            TextAlign = ContentAlignment.MiddleLeft };
+        Add(naming, "プレビュー", preview, 5);
+        void RefreshNamePreview()
+        {
+            try
+            {
+                preview.Text = FileNamePattern.Expand(pattern.Text, DateTimeOffset.Now, CaptureIntent.Screenshot,
+                    "OCR", window: new("資料", "sample.exe"));
+            }
+            catch (ArgumentException ex) { preview.Text = ex.Message; }
+        }
+        pattern.TextChanged += (_, _) => RefreshNamePreview();
+        var help = new Label { Text = "{yyyymmdd} 年月日 / {hhmmss} 時分秒 / {ext} png・mp4\n{ocr} OCR文字列 / {region} 範囲名 / {#}・{##} 連番\n{apptitle} ウィンドウ名 / {exename} 実行ファイル名", Dock = DockStyle.Fill }; naming.Controls.Add(help, 0, 7); naming.SetColumnSpan(help, 2);
         metadataMode = new ComboBox { Name = "MetadataMode", DropDownStyle = ComboBoxStyle.DropDownList }; metadataMode.Items.AddRange(["記録しない", "PNG内XMP", "別JSON", "PNG内XMPと別JSON"]); Add(metadata, "保存形式", metadataMode, 0);
         var warning = new Label { Dock = DockStyle.Fill, Text = "静止画をファイルに保存するときに、ポインタの位置、指していた画面部品の名前、アプリの実行ファイル名・ウィンドウ名を記録します。\n画像を共有する前に、ウィンドウ名やパスが含まれていないか確認してください。\nパスワード欄の名前、入力欄の値、画面全体の部品の一覧は記録しません。\n部品の情報は撮影と同じ瞬間のものとは限りません。取得できなかったときは理由を記録します。" }; metadata.Controls.Add(warning, 0, 1); metadata.SetColumnSpan(warning, 2); metadata.SetRowSpan(warning, 4);
         var add = SettingsForm.MakeButton("追加 ▼", "AddCapturePreset");
@@ -206,8 +219,8 @@ internal sealed class CapturePresetEditor : UserControl
     {
         Add(naming, "OCRエンジンの場所", ocrDirectory, 4);
         var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, Margin = new Padding(3, 0, 0, 0), WrapContents = false };
-        naming.RowStyles[5].Height = SettingsEditorActions.Height;
-        naming.Controls.Add(actions, 1, 5);
+        naming.RowStyles[6].Height = SettingsEditorActions.Height;
+        naming.Controls.Add(actions, 1, 6);
         var folder = SettingsForm.MakeButton("保存先を開く", "OpenFolder");
         folder.Width = 144;
         folder.Margin = new Padding(0, 4, 8, 4);

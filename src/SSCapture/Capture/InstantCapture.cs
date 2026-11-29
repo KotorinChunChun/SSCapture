@@ -229,13 +229,14 @@ internal static class InstantCapture
     internal static async Task<string> DeliverAsync(Bitmap image, AppSettings settings, DateTimeOffset capturedAt, OutputRouter output,
         Func<Bitmap, string, CancellationToken, Task<OcrResult>>? recognize = null, string regionName = "撮影", Rectangle? captureBounds = null,
         CaptureMetadata? metadata = null, bool preserveOutputs = false, Action? onDelivered = null, IReadOnlyList<Point>? capturePolygon = null,
-        string? windowTitle = null, CaptureReplaySource? replaySource = null)
+        string? windowTitle = null, CaptureReplaySource? replaySource = null, CaptureWindowName? namingWindow = null)
     {
         OutputDestination destination = preserveOutputs ? settings.DefaultDestination
             : settings.DefaultDestination & (OutputDestination.Clipboard | OutputDestination.File | OutputDestination.SettingsJson);
         if (destination == OutputDestination.None) return "即時撮影の出力先がOFFです。クリップボード、ファイル保存、撮影時の設定情報のいずれかを有効にしてください。";
         string warning = "";
-        var plan = new FileNamePlan(settings.FileNamePattern, capturedAt, CaptureIntent.Screenshot, Region: regionName);
+        var plan = new FileNamePlan(settings.FileNamePattern, capturedAt, CaptureIntent.Screenshot, Region: regionName,
+            Window: namingWindow ?? (FileNamePattern.UsesWindowName(settings.FileNamePattern) ? CaptureWindowName.FromSource(replaySource) : null));
         bool openFolder = preserveOutputs && settings.OpenFolderAfterSave;
         Func<Bitmap, Task<ScreenshotFileName?>>? requestName = null;
         if (FileNamePattern.RequiresOcrNaming(destination, settings.FileNamePattern))
