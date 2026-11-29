@@ -9,6 +9,8 @@ internal sealed class ExternalApplicationsEditor : UserControl
     private readonly DataGridView list;
     private readonly Button defaultButton, duplicate, delete;
     private readonly TextBox appName;
+    private readonly Label pathLabel, argumentLabel;
+    private readonly NumericUpDown webDelay;
     internal TextBox Executable { get; }
     internal TextBox Arguments { get; }
     private readonly Label status = null!;
@@ -75,8 +77,15 @@ internal sealed class ExternalApplicationsEditor : UserControl
         DpiChangedAfterParent += (_, _) => UpdateListHeight();
         VisibleChanged += (_, _) => { if (Visible) RefreshUsage(); };
         appName = new TextBox { Name = prefix + "EditorName", MaxLength = 80 }; Add("登録名", appName, 2);
-        Executable = new TextBox { Name = prefix + "EditorPath", Text = legacyPath }; Add("実行ファイル", Executable, 3);
-        Arguments = new TextBox { Name = prefix + "EditorArguments", Text = legacyArgs }; Add("引数", Arguments, 4);
+        Executable = new TextBox { Name = prefix + "EditorPath", Text = legacyPath }; pathLabel = Add("実行ファイル", Executable, 3);
+        Arguments = new TextBox { Name = prefix + "EditorArguments", Text = legacyArgs };
+        var argumentInputs = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty };
+        Arguments.Dock = DockStyle.Top;
+        webDelay = new NumericUpDown { Name = prefix + "WebEditorDelaySeconds", Maximum = 60, Width = 100, Visible = false };
+        argumentInputs.Controls.Add(Arguments);
+        argumentInputs.Controls.Add(webDelay);
+        argumentLabel = Add("引数", argumentInputs, 4);
+        argumentTips.SetToolTip(webDelay, "画像をクリップボードへコピーしてからURLを開くまでの秒数です。初期値は0秒です。");
         var newButton = SettingsForm.MakeButton("追加 ▼", prefix + "EditorNew");
         newButton.ContextMenuStrip = newMenu;
         foreach (var preset in examples)
@@ -86,8 +95,12 @@ internal sealed class ExternalApplicationsEditor : UserControl
             {
                 list.ClearSelection();
                 SetLaunch(preset.Launch, preset.Executable, preset.Arguments);
-                appName.Text = preset.Launch != ExternalApplicationLaunch.Executable ? preset.Name
-                    : string.IsNullOrWhiteSpace(preset.Executable) ? "" : Path.GetFileNameWithoutExtension(preset.Executable);
+                appName.Text = preset.Launch switch
+                {
+                    ExternalApplicationLaunch.Web => "",
+                    ExternalApplicationLaunch.Executable => Path.GetFileNameWithoutExtension(preset.Executable),
+                    _ => preset.Name
+                };
                 status.Text = "新規入力です。［保存］で登録します。";
             };
             newMenu.Items.Add(item);
@@ -97,7 +110,7 @@ internal sealed class ExternalApplicationsEditor : UserControl
             for (int i = 0; i < examples.Count; i++)
             {
                 var preset = examples[i];
-                if (preset.Launch == ExternalApplicationLaunch.Executable) continue;
+                if (preset.Launch != ExternalApplicationLaunch.SnippingToolPng) continue;
                 bool available = PngEditorAssociation.Find(preset.Launch) is not null;
                 newMenu.Items[i].Enabled = available;
                 newMenu.Items[i].ToolTipText = available ? "" : "このPCにPNGを開く関連付けがありません。";
@@ -141,10 +154,12 @@ internal sealed class ExternalApplicationsEditor : UserControl
                 + list.Margin.Vertical + LogicalToDeviceUnits(2);
         }
 
-        void Add(string label, Control control, int row)
+        Label Add(string label, Control control, int row)
         {
-            root.Controls.Add(new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left }, 0, row);
+            var caption = new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left };
+            root.Controls.Add(caption, 0, row);
             control.Dock = DockStyle.Fill; root.Controls.Add(control, 1, row);
+            return caption;
         }
     }
     protected override void Dispose(bool disposing)
@@ -221,7 +236,7 @@ internal sealed class ExternalApplicationsEditor : UserControl
         UpdateSelectionActions(app);
         if (app is null) return;
         appName.Text = app.Name;
-        SetLaunch(app.Launch, app.Executable, app.Arguments);
+        SetLaunch(app.Launch, app.WebUrl ?? app.Executable, app.Arguments, app.WebDelaySeconds);
     }
 
     private void UpdateSelectionActions(ExternalApplication? app)
@@ -246,12 +261,20 @@ internal sealed class ExternalApplicationsEditor : UserControl
         UpdateEditingApplication();
         return true;
     }
-    private void SetLaunch(ExternalApplicationLaunch kind, string path, string arguments)
+    private void SetLaunch(ExternalApplicationLaunch kind, string path, string arguments, int delaySeconds = 0)
     {
         launch = kind;
+        bool web = kind == ExternalApplicationLaunch.Web;
         Executable.Text = path; Arguments.Text = arguments;
-        Executable.ReadOnly = Arguments.ReadOnly = kind != ExternalApplicationLaunch.Executable;
+        Executable.ReadOnly = kind == ExternalApplicationLaunch.SnippingToolPng;
+        Arguments.ReadOnly = kind != ExternalApplicationLaunch.Executable;
         Executable.PlaceholderText = Executable.ReadOnly ? "WindowsのPNG関連付け" : "";
+        pathLabel.Text = web ? "URL" : "実行ファイル";
+        argumentLabel.Text = web ? "起動待ち時間（秒）" : "引数";
+        Arguments.Visible = !web;
+        webDelay.Visible = web;
+        webDelay.Value = delaySeconds;
+        argumentTips.SetToolTip(Executable, web ? "画像コピー後にブラウザーで開くURLです。WebアプリでCtrl＋Vを押して貼り付けます。" : "");
     }
     private void Edit(Action update)
     {
@@ -262,8 +285,11 @@ internal sealed class ExternalApplicationsEditor : UserControl
     private void Store()
     {
         var prior = EditingApplication;
+        bool web = launch == ExternalApplicationLaunch.Web;
         var app = new ExternalApplication { Id = prior?.Id ?? Guid.NewGuid().ToString("N"), Name = appName.Text.Trim(), BuiltInKey = prior?.BuiltInKey,
-            Launch = launch, Executable = Environment.ExpandEnvironmentVariables(Executable.Text.Trim().Trim('"')), Arguments = Arguments.Text };
+            Launch = launch, Executable = web ? "" : Environment.ExpandEnvironmentVariables(Executable.Text.Trim().Trim('"')),
+            Arguments = web ? EditorArguments.Default : Arguments.Text, WebUrl = web ? Executable.Text.Trim() : null,
+            WebDelaySeconds = web ? (int)webDelay.Value : 0 };
         var next = applications.ToList();
         int index = next.FindIndex(candidate => candidate.Id == app.Id);
         if (index < 0) next.Add(app);

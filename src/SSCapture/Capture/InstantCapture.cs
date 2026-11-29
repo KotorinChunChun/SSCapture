@@ -231,8 +231,9 @@ internal static class InstantCapture
         CaptureMetadata? metadata = null, bool preserveOutputs = false, Action? onDelivered = null, IReadOnlyList<Point>? capturePolygon = null,
         string? windowTitle = null, CaptureReplaySource? replaySource = null)
     {
-        OutputDestination destination = preserveOutputs ? settings.DefaultDestination : settings.DefaultDestination & (OutputDestination.Clipboard | OutputDestination.File);
-        if (destination == OutputDestination.None) return "即時撮影の出力先がOFFです。クリップボードまたはファイル保存を有効にしてください。";
+        OutputDestination destination = preserveOutputs ? settings.DefaultDestination
+            : settings.DefaultDestination & (OutputDestination.Clipboard | OutputDestination.File | OutputDestination.SettingsJson);
+        if (destination == OutputDestination.None) return "即時撮影の出力先がOFFです。クリップボード、ファイル保存、撮影時の設定情報のいずれかを有効にしてください。";
         string warning = "";
         var plan = new FileNamePlan(settings.FileNamePattern, capturedAt, CaptureIntent.Screenshot, Region: regionName);
         bool openFolder = preserveOutputs && settings.OpenFolderAfterSave;

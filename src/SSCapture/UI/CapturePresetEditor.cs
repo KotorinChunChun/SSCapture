@@ -6,7 +6,7 @@ internal sealed class CapturePresetEditor : UserControl
 {
     private readonly ListBox list;
     private readonly TextBox presetName, directory, pattern, separator, whitePadding;
-    private readonly CheckBox clipboard, file, external, pinned, openFolder;
+    private readonly CheckBox clipboard, file, external, pinned, settingsJson, openFolder;
     private readonly ComboBox imageApp, videoApp, metadataMode, color;
     private readonly NumericUpDown cropTop, cropBottom, cropLeft, cropRight;
     private readonly Label status;
@@ -84,8 +84,16 @@ internal sealed class CapturePresetEditor : UserControl
         var output = Page("出力・画像"); naming = Page("保存・OCR"); var metadata = Page("撮影情報");
         var outputs = new FlowLayoutPanel { WrapContents = true, AutoSize = true, Dock = DockStyle.Fill };
         clipboard = Toggle("クリップボードへコピー", "ClipboardOutput"); file = Toggle("ファイル", "FileOutput"); external = Toggle("外部アプリ", "ExternalOutput");
-        pinned = Toggle("ピン留め表示", "PinnedOutput"); outputs.Controls.AddRange([clipboard, file, external, pinned]); Add(output, "出力先", outputs, 0);
-        output.RowStyles[0].Height = 70;
+        pinned = Toggle("ピン留め表示", "PinnedOutput");
+        settingsJson = Toggle("撮影時の設定情報を書き出す", "SettingsJsonOutput");
+        foreach (var toggle in new[] { clipboard, file, external, pinned, settingsJson })
+        {
+            toggle.Margin = new Padding(3, 0, 3, 0);
+            outputs.Controls.Add(toggle);
+        }
+        outputs.SetFlowBreak(external, true);
+        Add(output, "出力先", outputs, 0);
+        output.RowStyles[0].Height = 50;
         copyContent.Items.AddRange(["画像", "OCR（文字列）", "OCR（表）", "ファイルパス"]);
         output.RowCount = 9;
         output.RowStyles[7].SizeType = SizeType.Absolute;
@@ -134,7 +142,11 @@ internal sealed class CapturePresetEditor : UserControl
             item.Click += (_, _) => SaveNew(action);
             choices.Items.Add(item);
         }
-        Choice("新規", "NewCapturePreset", () => Fill(CapturePreset.FromSettings(UniqueName("出力プリセット"), CurrentSettings()) with { WhitePaddingPixels = 0 }));
+        Choice("新規", "NewCapturePreset", () =>
+        {
+            var preset = CapturePreset.FromSettings(UniqueName("出力プリセット"), CurrentSettings());
+            Fill(preset with { WhitePaddingPixels = 0, Destination = preset.Destination & ~OutputDestination.SettingsJson });
+        });
         Choice("直前の出力設定", "PreviousCapturePreset", () =>
         {
             if (PreviousOutput is not null) Fill(CapturePreset.FromSettings(UniqueName("直前の出力設定"), PreviousOutput) with { WhitePaddingPixels = PreviousOutput.ScreenshotPaddingPixels });
@@ -175,7 +187,8 @@ internal sealed class CapturePresetEditor : UserControl
         };
         foreach (var preset in initial.CapturePresets) list.Items.Add(preset);
         if (list.Items.Count > 0) list.SelectedIndex = Math.Max(0, Array.FindIndex(Presets, p => p.IsDefault)); else Fill(CapturePreset.FromSettings("", initial));
-        file.CheckedChanged += (_, _) => UpdateFileFields(); pinned.CheckedChanged += (_, _) => UpdateFileFields(); UpdateFileFields();
+        file.CheckedChanged += (_, _) => UpdateFileFields(); pinned.CheckedChanged += (_, _) => UpdateFileFields();
+        settingsJson.CheckedChanged += (_, _) => UpdateFileFields(); UpdateFileFields();
         imageApp.Enter += (_, _) => RefreshApps(imageApp, CurrentSettings().ImageEditors, (imageApp.SelectedItem as ExternalApplication)?.Id);
         videoApp.Enter += (_, _) => RefreshApps(videoApp, CurrentSettings().VideoEditors, (videoApp.SelectedItem as ExternalApplication)?.Id);
         imageApp.SelectedIndexChanged += (_, _) => NotifyDefaultApplications();
@@ -203,13 +216,14 @@ internal sealed class CapturePresetEditor : UserControl
 
         string? FolderPath()
         {
-            if (!file.Checked && !pinned.Checked) return null;
+            if (!file.Checked && !pinned.Checked && !settingsJson.Checked) return null;
             string path = Environment.ExpandEnvironmentVariables(directory.Text.Trim().Trim('"'));
             return Path.IsPathFullyQualified(path) && path.IndexOfAny(Path.GetInvalidPathChars()) < 0 ? path : null;
         }
         void UpdateFolder() => folder.Enabled = FolderPath() is not null;
         file.CheckedChanged += (_, _) => UpdateFolder();
         pinned.CheckedChanged += (_, _) => UpdateFolder();
+        settingsJson.CheckedChanged += (_, _) => UpdateFolder();
         directory.TextChanged += (_, _) => UpdateFolder();
         folder.Click += (_, _) => { if (FolderPath() is { } path) openDirectory(path); };
         UpdateFolder();
@@ -224,7 +238,7 @@ internal sealed class CapturePresetEditor : UserControl
     private void UpdateFileFields()
     {
         metadataMode.Enabled = openFolder.Enabled = file.Checked;
-        directory.Enabled = file.Checked || pinned.Checked;
+        directory.Enabled = file.Checked || pinned.Checked || settingsJson.Checked;
     }
     private void Fill(CapturePreset p)
     {
@@ -238,7 +252,8 @@ internal sealed class CapturePresetEditor : UserControl
         cropTop.Value = p.WindowCrop.Top; cropBottom.Value = p.WindowCrop.Bottom;
         cropLeft.Value = p.WindowCrop.Left; cropRight.Value = p.WindowCrop.Right;
         presetName.Text = p.Name; directory.Text = p.SaveDirectory; pattern.Text = p.FileNamePattern; separator.Text = p.OcrSeparator; color.SelectedIndex = (int)p.ColorDepth; openFolder.Checked = p.OpenFolderAfterSave; metadataMode.SelectedIndex = (int)p.MetadataMode;
-        clipboard.Checked = p.Destination.HasFlag(OutputDestination.Clipboard); file.Checked = p.Destination.HasFlag(OutputDestination.File); external.Checked = p.Destination.HasFlag(OutputDestination.ExternalApp); pinned.Checked = p.Destination.HasFlag(OutputDestination.Pinned); Error = null;
+        clipboard.Checked = p.Destination.HasFlag(OutputDestination.Clipboard); file.Checked = p.Destination.HasFlag(OutputDestination.File); external.Checked = p.Destination.HasFlag(OutputDestination.ExternalApp); pinned.Checked = p.Destination.HasFlag(OutputDestination.Pinned);
+        settingsJson.Checked = p.Destination.HasFlag(OutputDestination.SettingsJson); Error = null;
         }
         finally { filling = false; }
         NotifyDefaultApplications();
@@ -256,7 +271,8 @@ internal sealed class CapturePresetEditor : UserControl
         ClipboardContent = (StillClipboardContent)copyContent.SelectedIndex,
         WhitePaddingPixels = ReadPadding(), PaddingPixels = editing?.PaddingPixels ?? 0,
         WindowCrop = new((int)cropTop.Value, (int)cropBottom.Value, (int)cropLeft.Value, (int)cropRight.Value),
-        Destination = (clipboard.Checked ? OutputDestination.Clipboard : 0) | (file.Checked ? OutputDestination.File : 0) | (external.Checked ? OutputDestination.ExternalApp : 0) | (pinned.Checked ? OutputDestination.Pinned : 0)
+        Destination = (clipboard.Checked ? OutputDestination.Clipboard : 0) | (file.Checked ? OutputDestination.File : 0) | (external.Checked ? OutputDestination.ExternalApp : 0) |
+            (pinned.Checked ? OutputDestination.Pinned : 0) | (settingsJson.Checked ? OutputDestination.SettingsJson : 0)
     };
     private int? ReadPadding()
     {

@@ -78,9 +78,16 @@ internal sealed partial class TrayApplicationContext
         var entry = history.Find(id) ?? throw new InvalidOperationException("この画像は履歴から削除されています。");
         if (entry.SavedPath is string saved && File.Exists(saved))
         {
+            bool web = application.Launch == ExternalApplicationLaunch.Web;
             try
             {
-                new ExternalEditor().Resolve(application)(saved);
+                var editor = new ExternalEditor();
+                if (web)
+                {
+                    using var bitmap = history.CloneImage(id) ?? new Bitmap(saved);
+                    await editor.OpenWebAsync(application, bitmap);
+                }
+                else editor.Resolve(application)(saved);
             }
             catch
             {
@@ -91,7 +98,7 @@ internal sealed partial class TrayApplicationContext
 
             NotifyDelivery(new(CaptureIntent.Screenshot, OutputDestination.ExternalApp, OutputDestination.None,
                 CaptureBounds: entry.CaptureBounds, IsHistoryAction: true));
-            return "保存済みファイルを画像編集アプリへ送りました。";
+            return web ? "画像をコピーし、Webアプリを開きました。" : "保存済みファイルを画像編集アプリへ送りました。";
         }
 
         using var image = history.CloneImage(id) ?? throw new InvalidOperationException("この画像は履歴から削除されています。");

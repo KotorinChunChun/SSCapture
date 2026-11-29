@@ -140,7 +140,7 @@ internal static class CaptureSession
         if (Thread.CurrentThread.GetApartmentState() != ApartmentState.STA)
             throw new InvalidOperationException("撮影は STA UI スレッドで開始してください。");
         if (!Enum.IsDefined(options.Mode) || !Enum.IsDefined(options.Intent) || !Enum.IsDefined(options.FixedAnchor)
-            || (options.Destination & ~(OutputDestination.Clipboard | OutputDestination.File | OutputDestination.ExternalApp | OutputDestination.Pinned)) != 0)
+            || (options.Destination & ~(OutputDestination.Clipboard | OutputDestination.File | OutputDestination.ExternalApp | OutputDestination.Pinned | OutputDestination.SettingsJson)) != 0)
             throw new ArgumentOutOfRangeException(nameof(options));
         if (options.Mode == CaptureMode.FixedRegion) CaptureGeometry.ValidateFixedSize(options.FixedSize);
     }
@@ -325,6 +325,10 @@ internal sealed partial class SessionController
         gesture = CreateGesture(Mode, options.Grid20);
         selectedInput = options.InitialInputPreset ?? OutputSettings.SavedRegions.FirstOrDefault(p => p.IsDefault) ?? Services.SavedRegion.FromSettings("撮影開始時", OutputSettings with { DefaultMode = Mode, FixedWidth = activeFixedSize.Width, FixedHeight = activeFixedSize.Height, FixedCaptureAnchor = activeAnchor });
         selectedOutput = options.InitialOutputPreset ?? OutputSettings.CapturePresets.FirstOrDefault(p => p.IsDefault) ?? Services.CapturePreset.FromSettings("撮影開始時", OutputSettings with { DefaultDestination = Destination });
+        if (options.InitialInputPreset is not null || OutputSettings.SavedRegions.Contains(selectedInput))
+            OutputSettings = OutputSettings with { CaptureInputPreset = new(selectedInput.Id, selectedInput.Name) };
+        if (options.InitialOutputPreset is not null || OutputSettings.CapturePresets.Contains(selectedOutput))
+            OutputSettings = OutputSettings with { CaptureOutputPreset = new(selectedOutput.Id, selectedOutput.Name) };
         SelectionMenu = CreateSelectionMenu();
         UpdateMenu();
     }
@@ -603,6 +607,7 @@ internal sealed partial class SessionController
                 OutputSettings = OutputSettings with { ScreenshotPaddingPixels = EffectivePadding(selectedOutput, preset) };
             SelectionMenu.SetPadding(OutputSettings.ScreenshotPaddingPixels);
             selectedInput = preset; selectedInputBounds = bounds; AspectRatio = CaptureAspectRatio.Free; gesture.AspectRatio = AspectRatio;
+            OutputSettings = OutputSettings with { CaptureInputPreset = new(preset.Id, preset.Name) };
             lastPointerPosition = pointer;
             lastSnap = lastHeightLock = lastWidthLock = false;
             lastRectangleAction = CaptureKeyAction.None;
@@ -623,7 +628,10 @@ internal sealed partial class SessionController
     /// <summary>入力プリセットの設定を適用する。画面固定・カーソルが変わる場合は画面を取り直し、失敗・終了したらfalse。</summary>
     private async Task<bool> ApplyInputPresetSettingsAsync(Services.SavedRegion preset)
     {
-        var next = preset.Apply(OutputSettings) with { ScreenshotPaddingPixels = EffectivePadding(selectedOutput, preset) };
+        var next = preset.Apply(OutputSettings) with
+        {
+            ScreenshotPaddingPixels = EffectivePadding(selectedOutput, preset), CaptureInputPreset = new(preset.Id, preset.Name)
+        };
         if (next.FreezeFrame == OutputSettings.FreezeFrame && next.IncludeCursor == OutputSettings.IncludeCursor)
         {
             OutputSettings = next;
@@ -653,7 +661,10 @@ internal sealed partial class SessionController
 
     internal void ApplyPreset(SSCapture.Services.CapturePreset preset)
     {
-        OutputSettings = preset.Apply(OutputSettings) with { ScreenshotPaddingPixels = EffectivePadding(preset, selectedInput) };
+        OutputSettings = preset.Apply(OutputSettings) with
+        {
+            ScreenshotPaddingPixels = EffectivePadding(preset, selectedInput), CaptureOutputPreset = new(preset.Id, preset.Name)
+        };
         selectedOutput = preset;
         Destination = AllowedDestination(OutputSettings.DefaultDestination);
         SelectionMenu.SetDestination(Destination);
@@ -1615,6 +1626,12 @@ internal sealed partial class SessionController
         var confirmedControlPreviews = useLiveWindowSource && controlGroup is { Isolated: true } ? DetachControlDragPreviews() : null;
         Bitmap? result = null;
         Services.CaptureMetadata? metadata = null;
+        var confirmedSettings = OutputSettings with
+        {
+            DefaultDestination = Destination, DefaultMode = entireMonitor ? CaptureMode.FullScreen : Mode, Grid20 = Grid20,
+            FixedWidth = activeFixedSize.Width, FixedHeight = activeFixedSize.Height, FixedCaptureAnchor = activeAnchor,
+            CaptureAspectRatio = AspectRatio
+        };
         try
         {
             CloseOverlays();
@@ -1632,7 +1649,7 @@ internal sealed partial class SessionController
             {
                 Rectangle viewport = selection.Bounds;
                 Point center = new(viewport.X + viewport.Width / 2, viewport.Y + viewport.Height / 2);
-                var settings = OutputSettings with { DefaultDestination = Destination };
+                var settings = confirmedSettings;
                 var scroll = scrollCollector is null
                     ? await ScrollCapture.CollectAsync(viewport, settings, findWindow?.Invoke(center)?.Handle ?? 0, Snapshot.Context?.FocusedElement)
                     : await scrollCollector(viewport, settings);
@@ -1718,7 +1735,7 @@ internal sealed partial class SessionController
                         clientOnly || control is not null || controlGroup is not null || Mode == CaptureMode.FixedRegion ? 1 : CaptureGeometry.MinimumSize);
                 if (result is null) { completion.TrySetResult(new CaptureOutcome(null, null)); return; }
             }
-            completion.TrySetResult(new CaptureOutcome(result, selection, outputSettings: OutputSettings with { DefaultDestination = Destination },
+            completion.TrySetResult(new CaptureOutcome(result, selection, outputSettings: confirmedSettings,
                 metadata: metadata, captureStartedAt: options.StartWasDelayed ? Snapshot.CapturedAt : null));
             result = null;
         }

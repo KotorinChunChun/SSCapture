@@ -33,7 +33,7 @@ internal sealed class CaptureTimerShot
         Func<Rectangle, AppSettings, Task<(Bitmap Image, CaptureMetadata? Metadata)>>? take = null)
     {
         CaptureCommandLine.ValidateRegion(bounds);
-        return new(command.Settings, command.InputPreset.Name, async settings =>
+        return new(command.Settings with { DefaultMode = CaptureMode.FixedRegion }, command.InputPreset.Name, async settings =>
         {
             if (take is null && !CaptureGeometry.IsFullyCovered(bounds, CaptureNative.MonitorBounds()))
                 throw new InvalidOperationException("指定した固定範囲に画面外の座標があります。");
@@ -43,7 +43,8 @@ internal sealed class CaptureTimerShot
     }
 
     internal static CaptureTimerShot Registered(SavedRegion region, AppSettings settings) =>
-        new(settings, region.Name, current => TakeRegionAsync(RegionCoordinates.Resolve(region, RegionCoordinates.ReadDisplays()), current));
+        new(settings with { DefaultMode = CaptureMode.FixedRegion, CaptureInputPreset = new(region.Id, region.Name) },
+            region.Name, current => TakeRegionAsync(RegionCoordinates.Resolve(region, RegionCoordinates.ReadDisplays()), current));
 
     internal static CaptureTimerShot Window(ResolvedCaptureCommand command, Func<WindowCaptureCommand, CaptureWindow>? resolveWindow,
         Func<CaptureWindow, AppSettings, bool, bool, Task<WindowReplayFrame>>? takeWindow)

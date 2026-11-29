@@ -154,7 +154,7 @@ internal static class CaptureCommandLine
             throw new ArgumentException("スクロール撮影は手動操作が必要です。予約撮影では固定座標または通常の範囲選択を指定してください。");
         var output = request.OutputPresetId is null && request.Schedule is CaptureSchedule.Periodic
             ? CaptureTimerOutput.InitialPeriodic(settings) : preset.Output;
-        settings = output == preset.Output ? preset.Settings : output.Apply(preset.Input.Apply(settings)).ResolveEditors();
+        settings = output == preset.Output ? preset.Settings : ResolvedPresetCapture.ApplySettings(settings, preset.Input, output);
         settings.Validate();
         if (settings.DefaultDestination == OutputDestination.None)
             throw new ArgumentException("出力先がすべてOFFです。出力プリセットを確認してください。");
@@ -235,6 +235,7 @@ internal static partial class CaptureCommandRunner
                 }
                 var bounds = command.DirectBounds(readPresetDisplays)!.Value;
                 CaptureCommandLine.ValidateRegion(bounds);
+                settings = settings with { DefaultMode = CaptureMode.FixedRegion };
                 var capture = await (take ?? InstantCapture.TakeWithContextAsync)(bounds, settings);
                 using var image = capture.Image;
                 string result = await InstantCapture.DeliverAsync(image, settings, capturedAt, output,

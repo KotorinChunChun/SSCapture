@@ -435,6 +435,8 @@ internal static partial class Program
                     Check(source != saved, "原本と別パスへ保存する");
                     Check(bytes.SequenceEqual(File.ReadAllBytes(saved)), "動画全体のバイト列を維持する");
                 }
+                else if (destination == OutputDestination.SettingsJson)
+                    Check(Directory.GetFiles(settings.SaveDirectory).Single().EndsWith(".settings.json", StringComparison.Ordinal), "設定JSONだけを保存する");
                 else Check(!Directory.Exists(settings.SaveDirectory), "選択されていない保存フォルダを作成しない");
                 if (destination == OutputDestination.Clipboard) Equal(source, probe.Files[0]);
                 if (destination == OutputDestination.ExternalApp)

@@ -2,7 +2,8 @@ using System.Text.Json.Serialization;
 
 namespace SSCapture.Services;
 
-internal enum ExternalApplicationLaunch { Executable, SnippingToolPng }
+// 値2は旧版で廃止した起動方式。設定移行用に空けておく。
+internal enum ExternalApplicationLaunch { Executable, SnippingToolPng, Web = 3 }
 
 internal sealed record ExternalApplication
 {
@@ -13,12 +14,25 @@ internal sealed record ExternalApplication
     public string Executable { get; init; } = "";
     public ExternalApplicationLaunch Launch { get; init; }
     public string Arguments { get; init; } = EditorArguments.Default;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? WebUrl { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int WebDelaySeconds { get; init; }
     public override string ToString() => Name;
     internal void Validate()
     {
         if (string.IsNullOrWhiteSpace(Id) || string.IsNullOrWhiteSpace(Name) || Name.Length > 80)
             throw new ArgumentException("外部アプリ名は1～80文字で指定してください。");
         if (!Enum.IsDefined(Launch)) throw new ArgumentException("外部アプリの起動方式が正しくありません。");
+        if (Launch == ExternalApplicationLaunch.Web)
+        {
+            if (Executable != "" || Arguments != EditorArguments.Default || WebDelaySeconds is < 0 or > 60)
+                throw new ArgumentException("WebアプリはURLと0～60秒の起動待ち時間を指定してください。");
+            _ = GetWebUri();
+            return;
+        }
+        if (WebUrl is not null || WebDelaySeconds != 0)
+            throw new ArgumentException("URLと起動待ち時間はWebアプリ専用です。");
         if (Launch != ExternalApplicationLaunch.Executable)
         {
             if (Executable != "" || Arguments != EditorArguments.Default)
@@ -28,6 +42,14 @@ internal sealed record ExternalApplication
         if (!Path.IsPathFullyQualified(Executable) || !Executable.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("外部アプリにはexeファイルの絶対パスを指定してください。");
         EditorArguments.Validate(Arguments);
+    }
+
+    internal Uri GetWebUri()
+    {
+        if (!Uri.TryCreate(WebUrl, UriKind.Absolute, out var uri) ||
+            uri.Scheme is not ("https" or "http") || uri.Host.Length == 0 || uri.UserInfo.Length != 0)
+            throw new ArgumentException("認証情報を含まないHTTPまたはHTTPSのURLを指定してください。");
+        return uri;
     }
 
     internal static void ValidateList(ExternalApplication[] apps, string selected)

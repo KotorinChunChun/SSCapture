@@ -8,6 +8,42 @@ internal static partial class Program
 {
     private static void HandoffTests()
     {
+        Run("未保存画像のWeb出力は完成画像のコピーを待ってから指定秒数後にURLを開く", () =>
+            WithOutputDirectory(directory => RunOutputTask(async () =>
+            {
+                var app = new ExternalApplication { Name = "Web", Launch = ExternalApplicationLaunch.Web,
+                    WebUrl = "https://example.invalid/editor", WebDelaySeconds = 3 };
+                var settings = OutputSettings(directory) with { ImageEditors = [app], SelectedImageEditorId = app.Id,
+                    ClipboardContent = StillClipboardContent.Tsv };
+                List<string> steps = [];
+                bool failCopy = true;
+                var editor = new ExternalEditor(info =>
+                {
+                    Check(info.UseShellExecute, "ブラウザーの関連付けを使用しない");
+                    Equal(app.WebUrl, info.FileName);
+                    steps.Add("open");
+                }, delay: duration =>
+                {
+                    Equal(TimeSpan.FromSeconds(3), duration);
+                    steps.Add("delay");
+                    return Task.CompletedTask;
+                });
+                using var image = OutputImage();
+                using var router = new OutputRouter(directory, async bitmap =>
+                {
+                    Equal(image.Size, bitmap.Size);
+                    await Task.Yield();
+                    if (failCopy) throw new IOException("コピー失敗");
+                    steps.Add("copy");
+                }, externalEditor: editor, recognizeClipboard: (_, _, _, _) => throw new Exception("画像ではなくOCRを実施した"));
+                await RetryFailure(() => router.ScreenshotAsync(image, OutputDestination.ExternalApp, settings,
+                    captureBounds: new Rectangle(-20, 0, image.Width, image.Height)));
+                Equal(0, steps.Count);
+                failCopy = false;
+                await router.RetryFailedAsync();
+                Equal("copy,delay,open", string.Join(',', steps));
+                Check(!Directory.EnumerateFileSystemEntries(directory).Any(), "Webアプリに渡すための一時ファイルを作成した");
+            })));
         Run("未保存の通知は撮影時の範囲名と日時を保持し、OCR・完成PNGを必要時だけ生成", () =>
             WithOutputDirectory(directory => RunOutputTask(async () =>
             {
@@ -127,7 +163,7 @@ internal static partial class Program
         {
             Check(PngEditorAssociation.Matches(PngEditorAssociation.SnippingToolAppId), "Snipping Toolを識別できない");
             Check(!PngEditorAssociation.Matches("Other!App"), "別のPNGハンドラーを選んだ");
-            Equal(1, EditorPresets.Images.Count(preset => preset.Launch != ExternalApplicationLaunch.Executable));
+            Equal(1, EditorPresets.Images.Count(preset => preset.Launch == ExternalApplicationLaunch.SnippingToolPng));
             var old = JsonSerializer.Deserialize<ExternalApplication>("{\"Id\":\"legacy\",\"Name\":\"旧登録\"}")!;
             Equal(ExternalApplicationLaunch.Executable, old.Launch);
         });

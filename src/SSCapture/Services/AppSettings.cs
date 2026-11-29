@@ -82,6 +82,10 @@ internal sealed record AppSettings
     public string SelectedImageEditorId { get; init; } = "";
     public string SelectedVideoEditorId { get; init; } = "";
 
+    internal CapturePresetReference? CaptureInputPreset { get; init; }
+    internal CapturePresetReference? CaptureOutputPreset { get; init; }
+    internal Capture.CaptureAspectRatio CaptureAspectRatio { get; init; }
+
     internal AppSettings ResolveEditors()
     {
         var image = ImageEditors.FirstOrDefault(a => a.Id == SelectedImageEditorId);
@@ -167,6 +171,7 @@ internal sealed record AppSettings
         if (!Enum.IsDefined(FixedCaptureAnchor)) throw new ArgumentException("固定サイズの基点が正しくありません。");
         HotkeyBinding.ValidateSettings(this);
         bool usesSaveSettings = (DefaultDestination & (OutputDestination.File | OutputDestination.Pinned)) != 0;
+        bool usesSaveDirectory = usesSaveSettings || DefaultDestination.HasFlag(OutputDestination.SettingsJson);
         if (usesSaveSettings) Services.FileNamePattern.Validate(FileNamePattern, OcrSeparator);
         if (usesSaveSettings && !string.IsNullOrWhiteSpace(OneOcrDirectory) && (!Path.IsPathFullyQualified(OneOcrDirectory) || OneOcrDirectory.IndexOfAny(Path.GetInvalidPathChars()) >= 0))
             throw new ArgumentException("OneOCRフォルダは絶対パスか空欄（自動検出）を指定してください。");
@@ -177,10 +182,10 @@ internal sealed record AppSettings
         if (!Enum.IsDefined(NotificationCorner)) throw new ArgumentException("通知の表示位置が正しくありません。");
         if (!Enum.IsDefined(NotificationDisplay)) throw new ArgumentException("通知の表示先が正しくありません。");
         if (NotificationDurationSeconds is < 0 or > 3600) throw new ArgumentException("通知の表示時間は0～3600秒の整数で指定してください。");
-        if ((DefaultDestination & ~(OutputDestination.Clipboard | OutputDestination.File | OutputDestination.ExternalApp | OutputDestination.Pinned)) != 0) throw new ArgumentException("送信先が正しくありません。");
+        if ((DefaultDestination & ~(OutputDestination.Clipboard | OutputDestination.File | OutputDestination.ExternalApp | OutputDestination.Pinned | OutputDestination.SettingsJson)) != 0) throw new ArgumentException("送信先が正しくありません。");
         EditorArguments.Validate(ImageEditorArguments);
         EditorArguments.Validate(VideoEditorArguments);
-        if (usesSaveSettings)
+        if (usesSaveDirectory)
         {
             if (string.IsNullOrWhiteSpace(SaveDirectory) || !Path.IsPathFullyQualified(SaveDirectory))
                 throw new ArgumentException("保存先にはフォルダの絶対パスを入力してください。");

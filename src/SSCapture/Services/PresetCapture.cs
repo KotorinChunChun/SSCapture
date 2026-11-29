@@ -93,7 +93,13 @@ internal sealed record ResolvedPresetCapture(SavedRegion Input, CapturePreset Ou
         CapturePreset output = outputId is null ? settings.CapturePresets.Single(p => p.IsDefault)
             : settings.CapturePresets.SingleOrDefault(p => p.Id == outputId)
                 ?? throw new ArgumentException("出力プリセットが見つかりません: " + outputId);
-        return new(input, output, output.Apply(input.Apply(settings)).ResolveEditors(),
+        return new(input, output, ApplySettings(settings, input, output),
             legacyInstantOutput && input.UseFixedCoordinates && outputId is null);
     }
+
+    internal static AppSettings ApplySettings(AppSettings settings, SavedRegion input, CapturePreset output) =>
+        output.Apply(input.Apply(settings)).ResolveEditors() with
+        {
+            CaptureInputPreset = new(input.Id, input.Name), CaptureOutputPreset = new(output.Id, output.Name)
+        };
 }

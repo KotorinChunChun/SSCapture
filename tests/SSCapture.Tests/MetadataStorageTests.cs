@@ -12,6 +12,7 @@ internal static partial class Program
 {
     private static void MetadataStorageTests()
     {
+        CaptureSettingsSidecarTests();
         Run("XMPはPNGのパレット・透過・IDATを変更せずUnicodeをXMLで保持", () =>
         {
             foreach (var depth in Enum.GetValues<ScreenshotColorDepth>())

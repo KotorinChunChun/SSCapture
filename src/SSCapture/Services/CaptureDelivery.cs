@@ -32,6 +32,7 @@ internal sealed record CaptureDelivery(CaptureIntent Intent, OutputDestination C
                 "保存できませんでした", copiedAndSaved);
             Add(OutputDestination.ExternalApp, "外部アプリへ送りました", "外部アプリへ送れませんでした");
             Add(OutputDestination.Pinned, "ピン留めしました", "ピン留めできませんでした");
+            Add(OutputDestination.SettingsJson, "撮影時の設定情報を保存しました", "撮影時の設定情報を保存できませんでした");
             if (FolderOpenFailed) lines.Add("保存フォルダを開けませんでした");
             if (MetadataFailed) lines.Add("画像は保存済みですが撮影情報JSONを保存できませんでした");
             return string.Join(Environment.NewLine, lines);

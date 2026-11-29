@@ -367,6 +367,12 @@ internal sealed class CaptureFeedback : IDisposable
         TemporaryHandoff? temporary = null;
         try
         {
+            if (app.Launch == ExternalApplicationLaunch.Web)
+            {
+                using var bitmap = image?.CloneImage() ?? new Bitmap(RequireSavedFile(savedPath));
+                await editor.OpenWebAsync(app, bitmap, canOpen: () => !disposed);
+                return;
+            }
             var open = editor.Resolve(app);
             string path;
             if (savedPath is { } saved && File.Exists(saved)) path = saved;

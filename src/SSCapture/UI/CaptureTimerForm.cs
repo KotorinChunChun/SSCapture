@@ -136,9 +136,11 @@ internal sealed class CaptureTimerForm : BrandedForm
         CapturePreset preset = id is not null ? settings.CapturePresets.Single(p => p.Id == id)
             : schedule.IsPeriodic ? CaptureTimerOutput.InitialPeriodic(settings) : settings.CapturePresets.Single(p => p.IsDefault);
         bool saves = preset.Destination.HasFlag(OutputDestination.File);
-        saveDirectory.Text = saves ? preset.SaveDirectory : "";
+        bool writesToFolder = saves || preset.Destination.HasFlag(OutputDestination.SettingsJson);
+        saveDirectory.Text = writesToFolder ? preset.SaveDirectory : "";
         fileNamePattern.Text = saves ? preset.FileNamePattern : "";
-        saveDirectory.Enabled = fileNamePattern.Enabled = saves;
+        saveDirectory.Enabled = writesToFolder;
+        fileNamePattern.Enabled = saves;
     }
 
     private void Confirm()

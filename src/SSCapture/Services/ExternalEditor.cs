@@ -7,17 +7,48 @@ using Microsoft.Win32;
 namespace SSCapture.Services;
 
 internal sealed class ExternalEditor(Action<ProcessStartInfo>? start = null,
-    Func<ExternalApplicationLaunch, string?>? findAssociation = null, Action<string, string>? openAssociated = null)
+    Func<ExternalApplicationLaunch, string?>? findAssociation = null, Action<string, string>? openAssociated = null,
+    Func<Bitmap, Task>? copyImage = null, Func<TimeSpan, Task>? delay = null)
 {
     internal bool CanOpen(ExternalApplication app)
     {
-        try { _ = Resolve(app); return true; }
+        try
+        {
+            if (app.Launch == ExternalApplicationLaunch.Web) app.Validate();
+            else _ = Resolve(app);
+            return true;
+        }
         catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    internal async Task OpenWebAsync(ExternalApplication app, Bitmap image, Func<Bitmap, Task>? copy = null,
+        Func<bool>? canOpen = null)
+    {
+        app.Validate();
+        if (app.Launch != ExternalApplicationLaunch.Web) throw new ArgumentException("Webアプリを指定してください。");
+        Uri uri = app.GetWebUri();
+        try { await (copy ?? copyImage ?? ClipboardWriter.CopyAsync)(image); }
+        catch (Exception ex) when (ex is not OutOfMemoryException and not AccessViolationException)
+        {
+            throw new IOException("Webアプリへ渡す画像をクリップボードにコピーできませんでした。", ex);
+        }
+        if (app.WebDelaySeconds != 0)
+            await (delay ?? Task.Delay)(TimeSpan.FromSeconds(app.WebDelaySeconds));
+        if (canOpen?.Invoke() == false) return;
+        try
+        {
+            var info = new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true };
+            if (start is not null) start(info);
+            else using (Process.Start(info)) { }
+        }
+        catch (Win32Exception ex) { throw new IOException($"{app.Name} をブラウザーで開けません。", ex); }
     }
 
     internal Action<string> Resolve(ExternalApplication? app)
     {
         if (app is null) throw new ArgumentException("設定画面で外部アプリを指定してください。");
+        if (app.Launch == ExternalApplicationLaunch.Web)
+            throw new ArgumentException("Webアプリにはクリップボード経由で画像を渡してください。");
         Action<string> open;
         if (app.Launch == ExternalApplicationLaunch.Executable)
         {

@@ -7,6 +7,31 @@ internal static partial class Program
 {
     static void NotificationActionTests()
     {
+        Run("未保存の通知はWebアプリへ元の画像をコピーしてからURLを開く", () =>
+            WithServiceDirectory(directory => RunNotificationTask(async () =>
+            {
+                using var image = new Bitmap(12, 6);
+                image.SetPixel(1, 1, Color.Lime);
+                var app = new ExternalApplication { Name = "Web", Launch = ExternalApplicationLaunch.Web, WebUrl = "https://example.invalid/" };
+                var settings = new AppSettings { ImageEditors = [app], NotificationApplicationId = app.Id };
+                var toast = new FakeCaptureToast();
+                var opened = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+                string? copied = null;
+                using var feedback = new CaptureFeedback(createToast: () => toast, sound: new FakeCompletionSound(),
+                    timer: new FakeFeedbackTimer(), externalEditor: new(info => opened.TrySetResult(info.FileName),
+                        copyImage: bitmap =>
+                        {
+                            Equal(image.Size, bitmap.Size);
+                            copied = bitmap.GetPixel(1, 1).Name;
+                            return Task.CompletedTask;
+                        }, delay: _ => throw new Exception("0秒で待機した")));
+                feedback.Notify(new(CaptureIntent.Screenshot, OutputDestination.Clipboard, OutputDestination.None,
+                    NotificationImage: new NotificationImage(image, directory)), settings);
+                toast.Actions!.Edit!();
+                Equal(app.WebUrl, await opened.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+                Equal(image.GetPixel(1, 1).Name, copied);
+                Check(!Directory.EnumerateFileSystemEntries(directory).Any(), "通知からのWeb出力で一時ファイルを作成した");
+            })));
         Run("静止画通知で種別の合う登録先を選び、移動済み保存画像は撮影時の名前で再生成", () =>
             WithServiceDirectory(directory => RunNotificationTask(async () =>
             {

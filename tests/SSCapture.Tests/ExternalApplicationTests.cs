@@ -7,6 +7,28 @@ internal static partial class Program
 {
     private static void ExternalApplicationTests()
     {
+        Run("Webアプリは画像専用でURLと待ち時間を登録できる", () =>
+        {
+            using var ui = new ExternalApplicationsEditor(CaptureIntent.Screenshot, [], "", "", EditorArguments.Default,
+                EditorPresets.Images, () => ([], ""));
+            var menu = ui.Controls.Find("ImageEditorNew", true).Single().ContextMenuStrip!;
+            ((ToolStripMenuItem)menu.Items["Webアプリ"]!).PerformClick();
+            ui.Controls.Find("ImageEditorName", true).Single().Text = "画像Web";
+            var wait = (NumericUpDown)ui.Controls.Find("ImageWebEditorDelaySeconds", true).Single();
+            Equal(0m, wait.Value);
+            Check(wait.Visible && !ui.Executable.ReadOnly && !ui.Arguments.Visible, "Web登録欄が表示されない");
+            ui.Executable.Text = "file:///C:/editor.exe";
+            ConsolidationClick(ui, "ImageEditorStore");
+            Equal(0, ui.Applications.Length);
+            ui.Executable.Text = "https://example.invalid/editor?q=%20";
+            wait.Value = 5;
+            ConsolidationClick(ui, "ImageEditorStore");
+            var app = ui.Applications.Single();
+            Equal(ui.Executable.Text, app.WebUrl);
+            Equal(5, app.WebDelaySeconds);
+            Equal(ExternalApplicationLaunch.Web, app.Launch);
+            Check(EditorPresets.Videos.All(item => item.Launch != ExternalApplicationLaunch.Web), "動画にWebアプリが表示される");
+        });
         Run("外部アプリ表は6件分の高さと通知・複数プリセットの使用先を表示する", () =>
         {
             var editors = Enumerable.Range(1, 7).Select(i => new ExternalApplication

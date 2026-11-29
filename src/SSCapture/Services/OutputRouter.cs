@@ -76,6 +76,8 @@ internal sealed partial class OutputRouter(string workRoot, Func<Bitmap, Task>? 
         CaptureMetadataMode metadataMode = destination.HasFlag(OutputDestination.File) ? settings.MetadataMode : CaptureMetadataMode.None;
         MetadataSidecar? sidecar = metadata is not null && metadataMode.HasFlag(CaptureMetadataMode.Json) ? new(metadata) : null;
         bool fileCancelled = false;
+        string ocrSeparator = settings.OcrSeparator;
+        bool effectiveOpenFolder = settings.OpenFolderAfterSave;
         Func<Task<bool?>>? prepareFile = requestFileName is null && requestFileNameForImage is null ? null : async () =>
         {
             var requested = requestFileNameForImage is not null ? await requestFileNameForImage(retry.NamingImage ?? owned) : await requestFileName!();
@@ -83,6 +85,8 @@ internal sealed partial class OutputRouter(string workRoot, Func<Bitmap, Task>? 
             if (!retry.IsRetry) recipe?.ConfirmNaming(requested);
             naming = new(requested.NamePlan ?? defaultPlan, requested.NamePlan is null ? requested.FileName : null, settings.OneOcrDirectory,
                 confirmed: requested.NamePlan is not null, recognize: recognizeForHandoff);
+            ocrSeparator = requested.OcrSeparator ?? ocrSeparator;
+            effectiveOpenFolder = requested.OpenFolderAfterSave;
             if (!naming.NeedsOcr) retry.ReleaseNamingImage();
             return requested.OpenFolderAfterSave;
         };
@@ -136,7 +140,12 @@ internal sealed partial class OutputRouter(string workRoot, Func<Bitmap, Task>? 
             {
                 if (pinImage is null) throw new InvalidOperationException("ピン留め表示を開始できません。");
                 pinImage(owned, outputBounds, settings);
-            });
+            },
+            saveSettings: saved => Task.Run(() => CaptureSettingsSidecar.Write(
+                CaptureIntent.Screenshot, captureTime, destination, settings, imageBounds, outputBounds, owned.Size,
+                crop, capturePolygon, replaySource, naming.Plan.Pattern, ocrSeparator, effectiveOpenFolder, saved)),
+            openWeb: settings.EditorFor(CaptureIntent.Screenshot) is { Launch: ExternalApplicationLaunch.Web } web
+                ? () => editor.OpenWebAsync(web, owned, copyImage) : null);
         return await ExecuteRetryJobAsync(retry);
     }
 
@@ -154,7 +163,8 @@ internal sealed partial class OutputRouter(string workRoot, Func<Bitmap, Task>? 
             destination &= ~OutputDestination.Pinned;
             if (destination == OutputDestination.None) throw new ArgumentException("ピン留め表示は静止画専用です。録画の出力先を選択してください。");
         }
-        namePlan ??= fileName is null ? new(settings.FileNamePattern, DateTimeOffset.Now, CaptureIntent.Recording,
+        DateTimeOffset captureTime = namePlan?.CapturedAt ?? DateTimeOffset.Now;
+        namePlan ??= fileName is null ? new(settings.FileNamePattern, captureTime, CaptureIntent.Recording,
             FileNamePattern.UsesOcr(settings.FileNamePattern) ? "OCRなし" : "") : null;
         string cache = TemporaryHandoff.DirectoryFor(workRoot);
         Task<TemporaryHandoff> PrepareVideo() => Task.Run(() => TemporaryHandoff.Publish(cache,
@@ -167,7 +177,10 @@ internal sealed partial class OutputRouter(string workRoot, Func<Bitmap, Task>? 
                 captureBounds: captureBounds, captureDescription: DescribeCapture(captureBounds),
                 notificationPath: settings.ShowCaptureNotification ? source : null,
                 prepareNotificationFile: settings.ShowCaptureNotification ? PrepareVideo : null,
-                captureSettings: settings with { DefaultDestination = destination });
+                captureSettings: settings with { DefaultDestination = destination },
+                saveSettings: saved => Task.Run(() => CaptureSettingsSidecar.Write(
+                    CaptureIntent.Recording, captureTime, destination, settings, captureBounds, captureBounds, captureBounds?.Size,
+                    default, null, null, namePlan?.Pattern ?? settings.FileNamePattern, settings.OcrSeparator, settings.OpenFolderAfterSave, saved)));
         }
         catch (IOException ex) when (destination.HasFlag(OutputDestination.ExternalApp))
         {
@@ -180,7 +193,8 @@ internal sealed partial class OutputRouter(string workRoot, Func<Bitmap, Task>? 
         Action<string?, bool, bool>? completed = null, Rectangle? captureBounds = null, Func<Task<bool?>>? prepareFile = null,
         string? captureDescription = null, RetryJob? retry = null, Func<string, Task>? saveMetadata = null,
         Func<NotificationImage>? notificationImage = null, string? notificationPath = null, AppSettings? captureSettings = null,
-        Action? pin = null, Func<Task<TemporaryHandoff>>? prepareNotificationFile = null)
+        Action? pin = null, Func<Task<TemporaryHandoff>>? prepareNotificationFile = null, Func<string?, Task<string>>? saveSettings = null,
+        Func<Task>? openWeb = null)
     {
         var messages = new List<string>();
         var errors = new List<Exception>();
@@ -272,17 +286,36 @@ internal sealed partial class OutputRouter(string workRoot, Func<Bitmap, Task>? 
                 try { await saveMetadata(saved); if (retry is not null) retry.MetadataPending = false; messages.Add("撮影情報JSONを保存しました。"); }
                 catch (Exception ex) { metadataFailed = true; if (retry is not null) retry.MetadataPending = true; errors.Add(ex); messages.Add("画像は保存済みですが撮影情報JSONを保存できません: " + ex.Message); }
             }
+            if (destination.HasFlag(OutputDestination.SettingsJson))
+            {
+                try
+                {
+                    string path = await (saveSettings ?? throw new InvalidOperationException("撮影時の設定がありません。"))(saved);
+                    succeeded |= OutputDestination.SettingsJson;
+                    messages.Add("撮影時の設定情報を保存しました: " + path);
+                }
+                catch (Exception ex)
+                {
+                    failed |= OutputDestination.SettingsJson;
+                    errors.Add(ex);
+                    messages.Add("撮影時の設定情報の保存失敗: " + ex.Message);
+                }
+            }
             if (destination.HasFlag(OutputDestination.ExternalApp) && !skipExternal)
             {
                 try
                 {
-                    var open = editor.Resolve(application);
-                    if (destination.HasFlag(OutputDestination.File) && saved is null)
-                        throw new IOException("保存に失敗したため、編集アプリへ保存ファイルを渡せません。");
-                    string targetPath = saved ?? (await AcquireTemporaryHandoffAsync()).Path;
-                    open(targetPath);
+                    if (openWeb is not null) await openWeb();
+                    else
+                    {
+                        var open = editor.Resolve(application);
+                        if (destination.HasFlag(OutputDestination.File) && saved is null)
+                            throw new IOException("保存に失敗したため、編集アプリへ保存ファイルを渡せません。");
+                        string targetPath = saved ?? (await AcquireTemporaryHandoffAsync()).Path;
+                        open(targetPath);
+                    }
                     succeeded |= OutputDestination.ExternalApp;
-                    messages.Add("外部アプリに送りました。");
+                    messages.Add(openWeb is null ? "外部アプリに送りました。" : "画像をコピーし、Webアプリを開きました。");
                 }
                 catch (Exception ex) { failed |= OutputDestination.ExternalApp; errors.Add(ex); messages.Add("外部アプリ失敗: " + ex.Message); }
             }
@@ -337,7 +370,7 @@ internal sealed partial class OutputRouter(string workRoot, Func<Bitmap, Task>? 
 
     private static void ValidateDestination(OutputDestination value)
     {
-        if ((value & ~(OutputDestination.Clipboard | OutputDestination.File | OutputDestination.ExternalApp | OutputDestination.Pinned)) != 0)
+        if ((value & ~(OutputDestination.Clipboard | OutputDestination.File | OutputDestination.ExternalApp | OutputDestination.Pinned | OutputDestination.SettingsJson)) != 0)
             throw new ArgumentOutOfRangeException(nameof(value));
     }
 
