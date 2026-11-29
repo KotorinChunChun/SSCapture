@@ -174,6 +174,7 @@ internal static partial class Program
         PresetUpgradeTests();
         StandardRegistrationResetTests();
         PresetShortcutTests();
+        AdobePhotosTests();
         AutoSaveBindingTests();
         RecipeTests();
         SnapshotRefactorTests();
