@@ -10,6 +10,16 @@ internal static partial class Program
 {
     private static void PresetShortcutTests(bool includeSettingsForm = true)
     {
+        Run("Print Screen単押しは新規設定に割り当てず、保存済みの割り当ては保持する", () => WithServiceDirectory(directory =>
+        {
+            var store = new SettingsStore(Path.Combine(directory, "settings.json"));
+            var defaults = store.Load(out _).ApplyDefaults();
+            Check(HotkeyBinding.ReadAssignments(defaults).All(item => item.Binding.VirtualKey != (int)Keys.PrintScreen),
+                "Print Screen単押しが初期設定にあります。");
+            store.Save(defaults with { PresetCaptureShortcuts = [.. defaults.PresetCaptureShortcuts!, new("PrintScreen")] });
+            Check(HotkeyBinding.ReadAssignments(store.Load(out _)).Any(item => item.Binding.VirtualKey == (int)Keys.PrintScreen),
+                "保存済みのPrint Screen割り当てを失いました。");
+        }));
         Run("v0.1.10のキーはIDを保持して各1行に移り、空を保存すると復活しない", () => WithServiceDirectory(directory =>
         {
             var defaults = new AppSettings().ApplyDefaults();

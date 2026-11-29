@@ -14,7 +14,7 @@ internal sealed record AppSettings
     [System.Text.Json.Serialization.JsonIgnore]
     public bool HasShortcuts => HotkeyBinding.ReadAssignments(this).Length > 0;
     public string ScreenshotShortcut1 { get; init; } = "Win+Shift+S";
-    public string ScreenshotShortcut2 { get; init; } = "PrintScreen";
+    public string ScreenshotShortcut2 { get; init; } = "";
     public string RecordingShortcut1 { get; init; } = "Win+Shift+R";
     public string RecordingShortcut2 { get; init; } = "";
     public string[] InstantShortcuts { get; init; } = Enumerable.Range(1, 10).Select(n => $"Win+Shift+{n % 10}").ToArray();

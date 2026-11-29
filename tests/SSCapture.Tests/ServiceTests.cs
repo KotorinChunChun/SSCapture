@@ -219,8 +219,8 @@ internal static partial class Program
             Equal<HotkeyBinding?>(null, HotkeyBinding.Parse("  "));
             Equal<HotkeyBinding?>(null, HotkeyBinding.Parse(null));
             HotkeyAssignment[] defaults = HotkeyBinding.ReadAssignments(new AppSettings());
-            Equal(14, defaults.Length);
-            Equal(13, defaults.Count(item => item.Intent == CaptureIntent.Screenshot));
+            Equal(13, defaults.Length);
+            Equal(12, defaults.Count(item => item.Intent == CaptureIntent.Screenshot));
             Equal(1, defaults.Count(item => item.Intent == CaptureIntent.Recording));
         });
         Run("不正キー・Escape・修飾単独・重複修飾を拒否", () =>
@@ -303,7 +303,7 @@ internal static partial class Program
         });
         Run("PrintScreen通常down/repeat/upとkeyupのみ経路", () =>
         {
-            var bindings = HotkeyBinding.ReadAssignments(new AppSettings());
+            var bindings = HotkeyBinding.ReadAssignments(new AppSettings { ScreenshotShortcut2 = "PrintScreen" });
             var state = new HotkeyState(bindings);
             Equal(new HotkeyDecision(true, true), state.Process(0x2C, true, true));
             Equal(new HotkeyDecision(true, false), state.Process(0x2C, true, true));
@@ -320,9 +320,10 @@ internal static partial class Program
         });
         Run("PrintScreenはAlt/Win/Ctrl/Shift付きと単押しを区別", () =>
         {
+            var bindings = HotkeyBinding.ReadAssignments(new AppSettings { ScreenshotShortcut2 = "PrintScreen" });
             foreach (KeyboardModifiers modifier in new[] { KeyboardModifiers.LeftAlt, KeyboardModifiers.RightWindows, KeyboardModifiers.LeftControl, KeyboardModifiers.RightShift })
             {
-                var state = new HotkeyState(HotkeyBinding.ReadAssignments(new AppSettings()), modifier);
+                var state = new HotkeyState(bindings, modifier);
                 Equal(default, state.Process(0x2C, false, true));
                 Equal(default, state.Process(0x2C, true, true));
                 state.SynchronizeModifiers(KeyboardModifiers.None);
@@ -422,7 +423,7 @@ internal static partial class Program
             catch (ArgumentException) { rejected = true; }
             Check(rejected, "不正enumの保存を拒否する");
             rejected = false;
-            try { store.Save(settings with { RecordingShortcut2 = "PrintScreen" }); }
+            try { store.Save(settings with { RecordingShortcut2 = settings.ScreenshotShortcut1 }); }
             catch (ArgumentException) { rejected = true; }
             Check(rejected, "重複キーの保存を拒否する");
             using (var locked = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))

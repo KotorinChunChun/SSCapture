@@ -11,7 +11,9 @@ internal static partial class Program
             var settings = new AppSettings().ApplyDefaults();
             var allowed = HotkeyBinding.ReadAssignments(settings).Select(item => item.Binding).Where(HotkeyBridgeProtocol.Supports).ToArray();
             Check(allowed.Contains(HotkeyBinding.Parse("Win+Shift+S")!.Value), "通常撮影キーが許可されていない");
-            Check(allowed.Contains(HotkeyBinding.Parse("PrintScreen")!.Value), "PrintScreenが許可されていない");
+            var printScreen = HotkeyBinding.Parse("PrintScreen")!.Value;
+            Check(!allowed.Contains(printScreen), "未割り当てのPrintScreenが渡る");
+            Check(HotkeyBridgeProtocol.Supports(printScreen), "手動で割り当てたPrintScreenを渡せない");
             Check(!HotkeyBridgeProtocol.Supports(HotkeyBinding.Parse("S")!.Value), "単独文字キーが渡る");
             Check(!HotkeyBridgeProtocol.Supports(HotkeyBinding.Parse("Ctrl+C")!.Value), "無関係なキーが渡る");
             using var stream = new MemoryStream();
