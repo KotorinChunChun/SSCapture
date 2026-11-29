@@ -1,5 +1,5 @@
 using SSCapture.Services;
-using SSCapture.UI;
+using System.Xml.Linq;
 
 namespace SSCapture.Tests;
 
@@ -8,6 +8,7 @@ internal static partial class Program
     private static void WebPasteTests()
     {
         const string id = "MSEdge._crx_abcdefghijklmnopabcdefghijklmnop";
+        const string packagedId = "edge-pwa.example-1234ABCD_0123456789abc!App";
         const string url = "https://example.invalid/chat/one";
         var web = new ExternalApplication { Name = "Web", Launch = ExternalApplicationLaunch.Web,
             WebUrl = url, WebAutoPaste = true, WebPasteControlName = "編集欄" };
@@ -25,8 +26,10 @@ internal static partial class Program
             Check(!Probe(web, correct, clipboard: 99), "置き換わったクリップボードを貼り付けた");
             Check(!Probe(pwa, correct, activePwa: "Chrome.Other"), "異なるPWAへ貼り付けた");
             Check(Probe(pwa, correct, activePwa: id), "登録したPWAで貼り付けできない");
+            Check(Probe(pwa with { InstalledWebAppId = packagedId }, correct, activePwa: packagedId),
+                "同じパッケージ版PWAのウィンドウを拒否した");
             Check(Probe(web with { WebPasteControlName = null }, correct with { DocumentFocused = true }), "文書への貼り付けができない");
-            Equal(3, sent);
+            Equal(4, sent);
 
             bool Probe(ExternalApplication app, WebPasteFocus first, WebPasteFocus? next = null, uint clipboard = 7,
                 string? activePwa = null)
@@ -37,6 +40,34 @@ internal static partial class Program
                     (window, focus, sequence) => { Equal(10L, window); Equal(11L, focus); Equal(7u, sequence); sent++; return true; },
                     null, TimeSpan.FromMilliseconds(550))).GetAwaiter().GetResult();
             }
+        });
+        Run("パッケージ版は指定アプリがEdgeのPWAホストを使うときだけ一覧に含める", () =>
+        {
+            const string manifest = """
+                <Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+                         xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10">
+                  <Dependencies>
+                    <uap10:HostRuntimeDependency Name="Microsoft.MicrosoftEdge.Stable"
+                      Publisher="CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US" />
+                  </Dependencies>
+                  <Applications>
+                    <Application Id="App" uap10:HostId="PWA" uap10:Parameters="--app-id=abcdefghijklmnopabcdefghijklmnop" />
+                    <Application Id="Other" Executable="Other.exe" />
+                  </Applications>
+                </Package>
+                """;
+            var document = XDocument.Parse(manifest);
+            Check(InstalledWebApps.IsEdgePwaManifest(document, "App"), "EdgeのPWAを見落とした");
+            Check(!InstalledWebApps.IsEdgePwaManifest(document, "Other"), "同じパッケージの通常アプリをPWA扱いした");
+            Check(!InstalledWebApps.IsEdgePwaManifest(XDocument.Parse(manifest.Replace("CN=Microsoft Corporation", "CN=Other")), "App"),
+                "別の発行元のホストを許可した");
+            Check(!InstalledWebApps.IsEdgePwaManifest(XDocument.Parse(manifest.Replace("--app-id=", "--other=")), "App"),
+                "EdgeのPWAが指定されていない");
+            Check(InstalledWebApps.IsAppId(packagedId) && !InstalledWebApps.IsAppId(packagedId + "\\.."),
+                "パッケージ版のID検証が正しくない");
+            var app = pwa with { InstalledWebAppId = packagedId };
+            app.Validate();
+            Equal("shell:AppsFolder\\" + packagedId, InstalledWebApps.StartInfo(packagedId, [new(packagedId, "検証用PWA")]).FileName);
         });
         Run("PWAは登録済みWindowsアプリIDで直接起動し手動時はURLを不要とする", () =>
         {
