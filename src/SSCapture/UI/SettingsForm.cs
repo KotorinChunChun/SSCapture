@@ -132,16 +132,14 @@ internal sealed partial class SettingsForm : BrandedForm
         var keys = Page(shortcutTabs, "PC作業中");
         workShortcutPage = (TabPage)keys.Parent!;
         keys.ColumnStyles[0].Width = 196;
-        keys.RowCount = 3;
+        keys.RowCount = 2;
         keys.RowStyles.Clear();
         keys.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
         keys.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        keys.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         lastRecipeKey = KeyField(keys, "直前の設定で再撮影", "LastRecipeShortcut", settings.LastRecipeShortcut, 0);
         presetShortcutEditor = new PresetCaptureShortcutEditor(settings.PresetCaptureShortcuts ?? [], SaveWorkingShortcuts);
         keys.Controls.Add(presetShortcutEditor, 0, 1);
         keys.SetColumnSpan(presetShortcutEditor, 2);
-        AddAdobePhotosShortcutAction(keys);
         captureBeforeKeys = new CaptureKeyEditor(settings.CaptureBeforeKeys, settings.CaptureMouse, beforeSelection: true);
         captureKeys = new CaptureKeyEditor(settings.CaptureKeys, settings.CaptureMouse, beforeSelection: false);
         var beforePage = CaptureShortcutPage(FirstPointTab, captureBeforeKeys,

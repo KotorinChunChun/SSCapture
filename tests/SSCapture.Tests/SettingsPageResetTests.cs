@@ -21,7 +21,9 @@ internal static partial class Program
             {
                 var reset = page.Controls.Find("ResetSettingsPage", true).Single();
                 Equal("初期設定に戻す", reset.Text);
-                Check(reset.Parent?.Parent == page && ((Button)reset).CausesValidation == false, "初期化が画面内の専用ボタンになっていない");
+                var actions = reset.Parent!;
+                Check((actions.Parent == page || actions.Parent?.Name == "WorkShortcutFooter" && actions.Parent.Parent == page)
+                    && ((Button)reset).CausesValidation == false, "初期化が画面内の専用ボタンになっていない");
             }
             CaptureCommandClick(Field<TabControl>(form, "SettingsTabs").TabPages[0], "ResetSettingsPage");
             Equal(0, saved.Count);

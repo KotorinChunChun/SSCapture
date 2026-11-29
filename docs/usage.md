@@ -536,7 +536,7 @@ OCR命名画面が未完了のときに撮影キーを押すと、同じ画面�
 
 ### プリセット撮影のショートカット
 
-Win＋Shift＋SなどをAdobe Express Photosと共有している場合は、「ショートカット」→「PC作業中」→「Adobe Express Photosとの競合」で導入状況を確認できます。Adobe側のプロフィールから「設定」を開き、撮影ショートカットをオフにします。同じ画面から、特定できたパッケージのアンインストールと、管理者権限でのAcrobat経由の自動導入拒否をそれぞれ確認して実行できます。[撮影キーの公式手順](https://helpx.adobe.com/express-photos/desktop/get-started/faq.html)・[導入管理の公式手順](https://helpx.adobe.com/business/enterprise/products-entitlements/manage-entitlements/adobe-express-photos-admin-faq.html)
+「ショートカット」→「PC作業中」の左下にある「競合ツール対策」でAdobe Express Photosの導入状況を確認できます。Adobeの撮影キーを無効にするには、Adobe側のプロフィールから「設定」を開き、撮影ショートカットをオフにします。「競合ツール対策」からはアンインストールと、管理者権限でのAcrobat経由の自動インストール拒否設定の追加・削除ができます。[撮影キーの公式手順](https://helpx.adobe.com/express-photos/desktop/get-started/faq.html)・[導入管理の公式手順](https://helpx.adobe.com/business/enterprise/products-entitlements/manage-entitlements/adobe-express-photos-admin-faq.html)
 
 「設定」→「ショートカット」→「PC作業中」で行を選ぶと、「選択した割り当ての編集」にキー・撮影種別・入力プリセット・出力プリセットが表示されます。「複製」では種別とプリセットを引き継ぎ、キーを空欄にします。編集欄の「保存」でPC作業中の割り当てを確定します。入出力は片方ずつ「既定を使う」を選べます。その場合は、キーを押した時点の既定が適用されます。同じ入力にファイル保存用とクリップボード用のキーを割り当てられます。登録済みの行はトレイの「プリセット撮影」からも実行できます。
 

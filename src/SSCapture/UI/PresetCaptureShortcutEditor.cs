@@ -25,6 +25,7 @@ internal sealed class PresetCaptureShortcutEditor : UserControl
     private PresetItem[] inputs = [], outputs = [];
     private string? defaultInput, defaultOutput;
     private bool loading;
+    private bool adobePhotosDetected;
     private int selected = -1;
     private string? initialInput, initialOutput;
 
@@ -107,6 +108,12 @@ internal sealed class PresetCaptureShortcutEditor : UserControl
     internal event EventHandler? DraftChanged;
 
     internal PresetCaptureShortcut[] Rows => rows.ToArray();
+
+    internal void SetAdobePhotosDetected(bool detected)
+    {
+        adobePhotosDetected = detected;
+        ShowConflict();
+    }
 
     internal void LoadRows(PresetCaptureShortcut[] replacements)
     {
@@ -197,12 +204,7 @@ internal sealed class PresetCaptureShortcutEditor : UserControl
 
     private void ShowConflict()
     {
-        conflict.Text = key.Value switch
-        {
-            "Win+Shift+T" => "Windowsのタスクバー操作・PowerToys Text Extractorの既定キーと競合しています。",
-            "Win+Shift+S" or "Win+Shift+R" or "PrintScreen" => "Windowsのスクリーンショット機能の既定キーと競合しています。",
-            _ => ""
-        };
+        conflict.Text = adobePhotosDetected && key.Value == "Win+Shift+S" ? "競合しています" : "";
     }
 
     private static void SetTooltips(DataGridViewRow displayRow, PresetCaptureShortcut row)

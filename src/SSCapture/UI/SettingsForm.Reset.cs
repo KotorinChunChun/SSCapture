@@ -66,6 +66,13 @@ internal sealed partial class SettingsForm
             lastRecipeKey.ValueChanged += (_, _) => Refresh();
             refreshSettingControls += Refresh;
             Refresh();
+
+            var footer = new Panel { Name = "WorkShortcutFooter", Dock = DockStyle.Bottom, Height = actions.Height };
+            actions.AutoSize = true;
+            actions.Dock = DockStyle.Right;
+            footer.Controls.AddRange([CreateConflictToolsButton(page), actions]);
+            page.Controls.Add(footer);
+            return;
         }
         page.Controls.Add(actions);
     }

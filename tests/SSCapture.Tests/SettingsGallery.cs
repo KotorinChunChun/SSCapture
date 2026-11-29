@@ -49,6 +49,10 @@ internal static partial class Program
             try
             {
                 await CaptureSettingsPagesAsync(form, output);
+                using var conflictTools = new AdobePhotosForm(new AdobeExpressPhotos(new AdobePhotosTestWindows()));
+                conflictTools.Show(form);
+                await RenderAsync(conflictTools);
+                SaveFormImage(conflictTools, Path.Combine(output, "05-conflict-tools.png"));
                 exitCode = 0;
             }
             catch (Exception ex) { Console.Error.WriteLine(ex); }
@@ -118,6 +122,11 @@ internal static partial class Program
             form.Height = Math.Min(defaultSize.Height + overflow, SystemInformation.MaxWindowTrackSize.Height);
             await RenderAsync(form);
         }
+        SaveFormImage(form, path);
+    }
+
+    private static void SaveFormImage(Form form, string path)
+    {
         using var image = new Bitmap(form.Width, form.Height, PixelFormat.Format32bppArgb);
         using (var graphics = Graphics.FromImage(image))
         {

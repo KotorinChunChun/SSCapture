@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using SSCapture.Services;
+using SSCapture.UI;
 
 namespace SSCapture.Tests;
 
@@ -61,31 +62,73 @@ internal static partial class Program
             var windows = new AdobePhotosTestWindows { EnablePolicyOnWrite = true };
             var adobe = new AdobeExpressPhotos(windows);
             Equal(false, adobe.IsAcrobatPolicyEnabled());
-            Equal(AdobePhotosResult.Applied, adobe.BlockAcrobatInstallation().GetAwaiter().GetResult());
+            Equal(AdobePhotosResult.Applied, adobe.SetAcrobatInstallationBlock(true).GetAwaiter().GetResult());
             Equal(true, adobe.IsAcrobatPolicyEnabled());
-            Equal(AdobePhotosResult.AlreadyApplied, adobe.BlockAcrobatInstallation().GetAwaiter().GetResult());
+            Equal(AdobePhotosResult.AlreadyApplied, adobe.SetAcrobatInstallationBlock(true).GetAwaiter().GetResult());
             Equal(1, windows.PolicyWrites);
+            Equal(AdobePhotosResult.Applied, adobe.SetAcrobatInstallationBlock(false).GetAwaiter().GetResult());
+            Check(!windows.HasAcrobatPolicyValue(), "値が削除されていません");
+            Equal(AdobePhotosResult.TargetChanged, adobe.SetAcrobatInstallationBlock(false).GetAwaiter().GetResult());
+            Equal(2, windows.PolicyWrites);
             Equal<string?>(null, windows.RemovedPackage);
         });
         Run("Acrobatの導入拒否はUAC取消と設定値未反映を区別する", () =>
         {
             var windows = new AdobePhotosTestWindows { CancelPolicyWrite = true };
             var adobe = new AdobeExpressPhotos(windows);
-            Equal(AdobePhotosResult.Cancelled, adobe.BlockAcrobatInstallation().GetAwaiter().GetResult());
+            Equal(AdobePhotosResult.Cancelled, adobe.SetAcrobatInstallationBlock(true).GetAwaiter().GetResult());
             windows.CancelPolicyWrite = false;
-            Equal(AdobePhotosResult.Unverified, adobe.BlockAcrobatInstallation().GetAwaiter().GetResult());
+            Equal(AdobePhotosResult.Unverified, adobe.SetAcrobatInstallationBlock(true).GetAwaiter().GetResult());
             Equal(false, adobe.IsAcrobatPolicyEnabled());
         });
         Run("Acrobatの導入拒否コマンドはAdobe公式のHKLM値だけを指定する", () =>
         {
-            var command = AdobePhotosWindows.AcrobatPolicyCommand(is64Bit: true);
+            var command = AdobePhotosWindows.AcrobatPolicyCommand(is64Bit: true, enable: true);
             Equal(Path.Combine(Environment.SystemDirectory, "reg.exe"), command.FileName);
             Equal(Environment.SystemDirectory, command.WorkingDirectory);
             Equal("runas", command.Verb);
             Equal(true, command.UseShellExecute);
             const string args = "add \"HKLM\\SOFTWARE\\Policies\\Adobe\\Adobe Acrobat\\DC\\FeatureLockDown\" /v bDisableHarmonyInstallationFeature /t REG_DWORD /d 1 /f";
             Equal(args + " /reg:64", command.Arguments);
-            Equal(args + " /reg:32", AdobePhotosWindows.AcrobatPolicyCommand(is64Bit: false).Arguments);
+            Equal(args + " /reg:32", AdobePhotosWindows.AcrobatPolicyCommand(is64Bit: false, enable: true).Arguments);
+            Equal("delete \"HKLM\\SOFTWARE\\Policies\\Adobe\\Adobe Acrobat\\DC\\FeatureLockDown\" /v bDisableHarmonyInstallationFeature /f /reg:64",
+                AdobePhotosWindows.AcrobatPolicyCommand(is64Bit: true, enable: false).Arguments);
+        });
+        Run("競合ツール対策は検出結果と対象操作を表示し拒否設定の状態に応じて追加・削除を切り替える", () =>
+        {
+            var windows = new AdobePhotosTestWindows { EnablePolicyOnWrite = true };
+            var adobe = new AdobeExpressPhotos(windows);
+            using var form = new AdobePhotosForm(adobe);
+            ReadStatus();
+            Equal("◯検出されませんでした。", Find("AdobePhotosInstallation").Text);
+            var remove = Find("UninstallAdobePhotos");
+            var block = Find("BlockAdobePhotosAcrobatInstall");
+            var close = Find("CloseAdobePhotos");
+            Equal("Adobe Express Photosのアンインストール", remove.Text);
+            Check(!remove.Enabled && block.Enabled, "未導入時の操作が不正です。");
+            Equal("Adobe Express Photosの自動インストール拒否設定を追加", block.Text);
+            Equal("閉じる", close.Text);
+            Equal(AnchorStyles.Right, close.Anchor);
+            Check(Descendants(form).OfType<Button>().Count() == 3, "補助ボタンが残っています。");
+            windows.Packages = [main];
+            adobe.SetAcrobatInstallationBlock(true).GetAwaiter().GetResult();
+            ReadStatus();
+            Check(remove.Enabled, "検出したパッケージのアンインストールが無効です。");
+            Equal("Adobe Express Photosの自動インストール拒否設定を削除", block.Text);
+
+            Control Find(string name) => form.Controls.Find(name, true).Single();
+            void ReadStatus()
+            {
+                var task = form.RefreshStatusAsync();
+                var deadline = System.Diagnostics.Stopwatch.StartNew();
+                while (!task.IsCompleted && deadline.Elapsed < TimeSpan.FromSeconds(4))
+                {
+                    Application.DoEvents();
+                    Thread.Sleep(10);
+                }
+                Check(task.IsCompleted, "導入状況を読み取れませんでした。");
+                task.GetAwaiter().GetResult();
+            }
         });
     }
 
@@ -109,11 +152,12 @@ internal static partial class Program
             return Task.CompletedTask;
         }
         public bool IsAcrobatPolicyEnabled() => policyEnabled;
-        public Task WriteAcrobatPolicy()
+        public bool HasAcrobatPolicyValue() => policyEnabled;
+        public Task WriteAcrobatPolicy(bool enable)
         {
             PolicyWrites++;
             if (CancelPolicyWrite) throw new Win32Exception(1223);
-            policyEnabled = EnablePolicyOnWrite;
+            policyEnabled = enable && EnablePolicyOnWrite;
             return Task.CompletedTask;
         }
     }

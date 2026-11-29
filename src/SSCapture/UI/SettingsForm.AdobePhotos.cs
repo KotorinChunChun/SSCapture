@@ -4,18 +4,33 @@ namespace SSCapture.UI;
 
 internal sealed partial class SettingsForm
 {
-    private void AddAdobePhotosShortcutAction(TableLayoutPanel keys)
+    private Button CreateConflictToolsButton(TabPage page)
     {
-        var button = MakeButton("Adobe Express Photosとの競合", "AdobePhotosShortcut");
+        var adobe = new AdobeExpressPhotos(new AdobePhotosWindows());
+        var button = MakeButton("競合ツール対策", "AdobePhotosShortcut");
         button.AutoSize = true;
-        button.Margin = new Padding(0, 4, 0, 4);
-        settingTips.SetToolTip(button, "Adobe Express Photosの導入状況、撮影キーの解除手順、削除と自動導入の設定を開きます。");
-        button.Click += (_, _) =>
+        button.Location = new Point(0, 4);
+        settingTips.SetToolTip(button, "Adobe Express Photosの検出状況、アンインストール、自動インストール拒否設定を開きます。");
+        settingTips.SetToolTip(presetShortcutEditor.Controls.Find("ShortcutConflict", true).Single(),
+            "同じキーを使うAdobe Express Photosを検出しました。Adobeの設定で撮影ショートカットを確認してください。");
+        int check = 0;
+        page.VisibleChanged += async (_, _) => { if (page.Visible) await RefreshConflictAsync(); };
+        button.Click += async (_, _) =>
         {
-            using var dialog = new AdobePhotosForm(new AdobeExpressPhotos(new AdobePhotosWindows()));
+            using var dialog = new AdobePhotosForm(adobe);
             dialog.ShowDialog(this);
+            await RefreshConflictAsync();
         };
-        keys.Controls.Add(button, 0, 2);
-        keys.SetColumnSpan(button, 2);
+        return button;
+
+        async Task RefreshConflictAsync()
+        {
+            int request = ++check;
+            bool found;
+            try { found = (await Task.Run(adobe.Inspect)).Detected; }
+            catch (Exception) { found = false; }
+            if (!IsDisposed && request == check)
+                presetShortcutEditor.SetAdobePhotosDetected(found);
+        }
     }
 }

@@ -535,8 +535,18 @@ internal static partial class Program
                 {
                     var actions = reset.Parent!;
                     Check(actions.ClientRectangle.Contains(reset.Bounds), "初期化ボタンが領域外");
-                    Check(page.Controls.Cast<Control>().Where(control => control != actions).All(control => control.Bottom <= actions.Top),
+                    var footer = actions.Parent?.Name == "WorkShortcutFooter" ? actions.Parent : actions;
+                    Check(page.Controls.Cast<Control>().Where(control => control != footer).All(control => control.Bottom <= footer.Top),
                         "ページの項目が初期化ボタンの領域と重なる: " + page.Text);
+                    if (footer != actions)
+                    {
+                        var tools = footer.Controls.Find("AdobePhotosShortcut", true).Single();
+                        var revert = actions.Controls.Find("RevertPageSettings", true).Single();
+                        Equal("競合ツール対策", tools.Text);
+                        Check(tools.Left == 0 && tools.Top == actions.Top + revert.Top &&
+                            tools.Right <= actions.Left && footer.ClientRectangle.Contains(tools.Bounds),
+                            "競合ツール対策が戻すボタンと同じ行の左端に収まらない");
+                    }
                 }
                 if (page.Controls.Find("PresetCaptureShortcuts", true).SingleOrDefault() is DataGridView grid)
                     CheckShortcutHeaders(grid);

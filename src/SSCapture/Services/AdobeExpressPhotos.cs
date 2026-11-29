@@ -6,7 +6,10 @@ using Windows.Management.Deployment;
 namespace SSCapture.Services;
 
 internal sealed record AdobePhotosPackage(string FamilyName, string FullName, bool IsBundle);
-internal sealed record AdobePhotosInstallation(bool DesktopRegistration, bool PackageFound, string? RemovalTarget);
+internal sealed record AdobePhotosInstallation(bool DesktopRegistration, bool PackageFound, string? RemovalTarget)
+{
+    internal bool Detected => DesktopRegistration || PackageFound;
+}
 internal enum AdobePhotosResult { Applied, AlreadyApplied, Cancelled, TargetChanged, Unverified }
 
 internal interface IAdobePhotosWindows
@@ -15,15 +18,14 @@ internal interface IAdobePhotosWindows
     bool HasDesktopRegistration();
     Task RemoveCurrentUserPackage(string fullName);
     bool IsAcrobatPolicyEnabled();
-    Task WriteAcrobatPolicy();
+    bool HasAcrobatPolicyValue();
+    Task WriteAcrobatPolicy(bool enable);
 }
 
 internal sealed class AdobeExpressPhotos(IAdobePhotosWindows windows)
 {
     internal const string Product = "Adobe Express Photos";
     internal const string PackageFamily = "AdobeSystemsIncorporated.AdobePhotoshopExpress_ynb6jyjzte8ga";
-    internal const string ShortcutHelp = "https://helpx.adobe.com/express-photos/desktop/get-started/faq.html";
-    internal const string DeploymentHelp = "https://helpx.adobe.com/business/enterprise/products-entitlements/manage-entitlements/adobe-express-photos-admin-faq.html";
     internal const string PolicySubKey = @"SOFTWARE\Policies\Adobe\Adobe Acrobat\DC\FeatureLockDown";
     internal const string PolicyValue = "bDisableHarmonyInstallationFeature";
 
@@ -45,12 +47,14 @@ internal sealed class AdobeExpressPhotos(IAdobePhotosWindows windows)
         return FindPackages().Length == 0 ? AdobePhotosResult.Applied : AdobePhotosResult.Unverified;
     }
 
-    internal async Task<AdobePhotosResult> BlockAcrobatInstallation()
+    internal async Task<AdobePhotosResult> SetAcrobatInstallationBlock(bool enable)
     {
-        if (windows.IsAcrobatPolicyEnabled()) return AdobePhotosResult.AlreadyApplied;
-        try { await windows.WriteAcrobatPolicy(); }
+        if (windows.IsAcrobatPolicyEnabled() == enable)
+            return enable ? AdobePhotosResult.AlreadyApplied : AdobePhotosResult.TargetChanged;
+        try { await windows.WriteAcrobatPolicy(enable); }
         catch (Win32Exception ex) when (ex.NativeErrorCode == 1223) { return AdobePhotosResult.Cancelled; }
-        return windows.IsAcrobatPolicyEnabled() ? AdobePhotosResult.Applied : AdobePhotosResult.Unverified;
+        bool verified = enable ? windows.IsAcrobatPolicyEnabled() : !windows.HasAcrobatPolicyValue();
+        return verified ? AdobePhotosResult.Applied : AdobePhotosResult.Unverified;
     }
 
     private AdobePhotosPackage[] FindPackages() => windows.ListCurrentUserPackages()
@@ -108,28 +112,40 @@ internal sealed class AdobePhotosWindows : IAdobePhotosWindows
             throw new IOException(result.ErrorText, error);
     }
 
-    public bool IsAcrobatPolicyEnabled()
+    private static RegistryKey? OpenAcrobatPolicy()
     {
         using var root = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine,
             Environment.Is64BitOperatingSystem ? RegistryView.Registry64 : RegistryView.Registry32);
-        using var policy = root.OpenSubKey(AdobeExpressPhotos.PolicySubKey);
+        return root.OpenSubKey(AdobeExpressPhotos.PolicySubKey);
+    }
+
+    public bool IsAcrobatPolicyEnabled()
+    {
+        using var policy = OpenAcrobatPolicy();
         return policy?.GetValue(AdobeExpressPhotos.PolicyValue) is int value && value == 1
             && policy.GetValueKind(AdobeExpressPhotos.PolicyValue) == RegistryValueKind.DWord;
     }
 
-    internal static ProcessStartInfo AcrobatPolicyCommand(bool is64Bit) => new()
+    public bool HasAcrobatPolicyValue()
+    {
+        using var policy = OpenAcrobatPolicy();
+        return policy?.GetValueNames().Contains(AdobeExpressPhotos.PolicyValue, StringComparer.OrdinalIgnoreCase) == true;
+    }
+
+    internal static ProcessStartInfo AcrobatPolicyCommand(bool is64Bit, bool enable) => new()
     {
         FileName = Path.Combine(Environment.SystemDirectory, "reg.exe"),
-        Arguments = $"add \"HKLM\\{AdobeExpressPhotos.PolicySubKey}\" /v {AdobeExpressPhotos.PolicyValue} /t REG_DWORD /d 1 /f /reg:{(is64Bit ? 64 : 32)}",
+        Arguments = $"{(enable ? "add" : "delete")} \"HKLM\\{AdobeExpressPhotos.PolicySubKey}\" /v {AdobeExpressPhotos.PolicyValue}"
+            + $"{(enable ? " /t REG_DWORD /d 1" : "")} /f /reg:{(is64Bit ? 64 : 32)}",
         WorkingDirectory = Environment.SystemDirectory,
         UseShellExecute = true,
         Verb = "runas",
         WindowStyle = ProcessWindowStyle.Hidden
     };
 
-    public async Task WriteAcrobatPolicy()
+    public async Task WriteAcrobatPolicy(bool enable)
     {
-        using var process = Process.Start(AcrobatPolicyCommand(Environment.Is64BitOperatingSystem))
+        using var process = Process.Start(AcrobatPolicyCommand(Environment.Is64BitOperatingSystem, enable))
             ?? throw new IOException("Windowsのレジストリ変更を開始できませんでした。");
         await process.WaitForExitAsync();
         if (process.ExitCode != 0)

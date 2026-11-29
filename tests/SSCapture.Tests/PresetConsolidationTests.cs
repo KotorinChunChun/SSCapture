@@ -187,7 +187,7 @@ internal static partial class Program
             Equal(960m, ((NumericUpDown)form.Controls.Find("FixedWidth", true).Single()).Value);
             Equal(540m, ((NumericUpDown)form.Controls.Find("FixedHeight", true).Single()).Value);
         });
-        Run("旧版のT割り当てを保持しLだけを追加し、赤字の競合案内で割り当てを妨げない", () =>
+        Run("旧版のT割り当てを保持しLだけを追加し、Adobe検出時に対象キーだけ警告する", () =>
         {
             var defaults = new AppSettings().ApplyDefaults();
             var old = defaults with { PresetSchemaVersion = 4,
@@ -199,10 +199,13 @@ internal static partial class Program
             Equal("initial-output-tsv", migrated.PresetCaptureShortcuts!.Single(p => p.Key == "Win+Shift+L").OutputPresetId);
             using var editor = new PresetCaptureShortcutEditor(migrated.PresetCaptureShortcuts!, () => { });
             var warning = (Label)editor.Controls.Find("ShortcutConflict", true).Single();
-            Equal(Color.DarkRed, warning.ForeColor); Check(warning.Text.Contains("PowerToys"), "Tの競合表示がない");
+            Equal(Color.DarkRed, warning.ForeColor);
+            Equal("", warning.Text);
             var key = (HotkeyEditor)editor.Controls.Find("PresetCaptureShortcut", true).Single();
             editor.LoadRows([new("Win+Shift+S")]);
-            Check(warning.Text.Contains("スクリーンショット"), "Sの競合表示がない");
+            Equal("", warning.Text);
+            editor.SetAdobePhotosDetected(true);
+            Equal("競合しています", warning.Text);
             editor.LoadRows([new("Win+Shift+L")]);
             Equal("", warning.Text); Equal("Win+Shift+L", key.Value);
         });
