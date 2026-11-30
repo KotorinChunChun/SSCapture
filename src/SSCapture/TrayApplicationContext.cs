@@ -88,7 +88,7 @@ internal sealed partial class TrayApplicationContext : ApplicationContext
         };
         foreach (var value in Enum.GetValues<CaptureMode>())
         {
-            if (value is CaptureMode.Application or CaptureMode.Monitor) continue;
+            if (value.IsPresetTarget()) continue;
             CaptureMode selected = value;
             var item = new ToolStripMenuItem(SettingsForm.ModeName(selected), null, (_, _) => _ = TakeCaptureAsync(selected, CaptureIntent.Screenshot));
             menu.Items.Add(item);

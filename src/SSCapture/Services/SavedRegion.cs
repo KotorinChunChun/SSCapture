@@ -62,6 +62,9 @@ internal sealed record SavedRegion
             Capture.CaptureGeometry.ValidateFixedSize(Bounds.Size);
         }
     }
+    /// <summary>撮影時の設定情報に記録する、このプリセットのIDと名前。</summary>
+    internal CapturePresetReference Reference => new(Id, Name);
+
     internal AppSettings Apply(AppSettings settings) => settings with
     { DefaultMode = UseFixedCoordinates ? CaptureMode.FixedRegion : Mode, FixedWidth = Bounds.Width, FixedHeight = Bounds.Height,
         FixedCaptureAnchor = FixedAnchor, FreezeFrame = FreezeFrame, IncludeCursor = IncludeCursor, SelectionMethod = SelectionMethod, ScreenshotPaddingPixels = PaddingPixels,

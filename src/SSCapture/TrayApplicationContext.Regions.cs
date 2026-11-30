@@ -36,7 +36,7 @@ internal sealed partial class TrayApplicationContext
             DateTimeOffset capturedAt = DateTimeOffset.Now;
             var regionSettings = presetCapture?.Settings ?? (region.ProfileVersion >= 1
                 ? ResolvedPresetCapture.Resolve(settings, region.Id, null).Settings : settings);
-            regionSettings = regionSettings with { DefaultMode = CaptureMode.FixedRegion, CaptureInputPreset = new(region.Id, region.Name) };
+            regionSettings = regionSettings with { DefaultMode = CaptureMode.FixedRegion, CaptureInputPreset = region.Reference };
             var capture = await InstantCapture.TakeWithContextAsync(bounds, regionSettings);
             using var image = capture.Image;
             StoreStatus(await InstantCapture.DeliverAsync(image, regionSettings, capturedAt, output, regionName: region.Name, captureBounds: bounds, metadata: capture.Metadata, preserveOutputs: presetCapture is { LegacyInstantOutput: false }));

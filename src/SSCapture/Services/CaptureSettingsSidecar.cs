@@ -21,10 +21,8 @@ internal static class CaptureSettingsSidecar
             SchemaVersion = 1,
             CapturedAt = capturedAt,
             Intent = intent,
-            InputPreset = settings.CaptureInputPreset ?? settings.SavedRegions.Where(preset => preset.IsDefault)
-                .Select(preset => new CapturePresetReference(preset.Id, preset.Name)).FirstOrDefault(),
-            OutputPreset = settings.CaptureOutputPreset ?? settings.CapturePresets.Where(preset => preset.IsDefault)
-                .Select(preset => new CapturePresetReference(preset.Id, preset.Name)).FirstOrDefault(),
+            InputPreset = settings.CaptureInputPreset ?? settings.SavedRegions.FirstOrDefault(preset => preset.IsDefault)?.Reference,
+            OutputPreset = settings.CaptureOutputPreset ?? settings.CapturePresets.FirstOrDefault(preset => preset.IsDefault)?.Reference,
             Selection = new
             {
                 Mode = source switch

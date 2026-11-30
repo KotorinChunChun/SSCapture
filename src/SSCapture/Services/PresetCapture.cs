@@ -146,6 +146,6 @@ internal sealed record ResolvedPresetCapture(SavedRegion Input, CapturePreset Ou
     internal static AppSettings ApplySettings(AppSettings settings, SavedRegion input, CapturePreset output) =>
         output.Apply(input.Apply(settings)).ResolveEditors() with
         {
-            CaptureInputPreset = new(input.Id, input.Name), CaptureOutputPreset = new(output.Id, output.Name)
+            CaptureInputPreset = input.Reference, CaptureOutputPreset = output.Reference
         };
 }

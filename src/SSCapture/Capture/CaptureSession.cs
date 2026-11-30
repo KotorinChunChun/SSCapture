@@ -28,7 +28,7 @@ internal static partial class CaptureSession
         var delay = options.AllowStartDelay ? options.InitialInputPreset?.StartDelay ?? CaptureStartDelay.None : CaptureStartDelay.None;
         while (true)
         {
-            if (delay != CaptureStartDelay.None && options.Mode is not (CaptureMode.Application or CaptureMode.Monitor))
+            if (delay != CaptureStartDelay.None && !options.Mode.IsPresetTarget())
             {
                 if (await wait(delay, options) == CaptureDelayResult.Cancelled)
                     return new CaptureOutcome(null, null);
@@ -331,9 +331,9 @@ internal sealed partial class SessionController
         selectedInput = options.InitialInputPreset ?? OutputSettings.SavedRegions.FirstOrDefault(p => p.IsDefault) ?? Services.SavedRegion.FromSettings("撮影開始時", OutputSettings with { DefaultMode = Mode, FixedWidth = activeFixedSize.Width, FixedHeight = activeFixedSize.Height, FixedCaptureAnchor = activeAnchor });
         selectedOutput = options.InitialOutputPreset ?? OutputSettings.CapturePresets.FirstOrDefault(p => p.IsDefault) ?? Services.CapturePreset.FromSettings("撮影開始時", OutputSettings with { DefaultDestination = Destination });
         if (options.InitialInputPreset is not null || OutputSettings.SavedRegions.Contains(selectedInput))
-            OutputSettings = OutputSettings with { CaptureInputPreset = new(selectedInput.Id, selectedInput.Name) };
+            OutputSettings = OutputSettings with { CaptureInputPreset = selectedInput.Reference };
         if (options.InitialOutputPreset is not null || OutputSettings.CapturePresets.Contains(selectedOutput))
-            OutputSettings = OutputSettings with { CaptureOutputPreset = new(selectedOutput.Id, selectedOutput.Name) };
+            OutputSettings = OutputSettings with { CaptureOutputPreset = selectedOutput.Reference };
         SelectionMenu = CreateSelectionMenu();
         UpdateMenu();
     }
@@ -567,11 +567,11 @@ internal sealed partial class SessionController
     internal async Task ApplyInputPresetAsync(Services.SavedRegion preset, bool restorePositionOnly = false)
     {
         if (completed || refreshing || preset.Mode == CaptureMode.Scroll && !options.AllowScroll
-            || (preset.Mode is CaptureMode.Application or CaptureMode.Monitor) && !IsScreenshot) return;
+            || preset.Mode.IsPresetTarget() && !IsScreenshot) return;
         try
         {
             preset.Validate();
-            if (preset.Mode is CaptureMode.Application or CaptureMode.Monitor)
+            if (preset.Mode.IsPresetTarget())
             {
                 var presetOptions = options with
                 {
@@ -624,7 +624,7 @@ internal sealed partial class SessionController
                 OutputSettings = OutputSettings with { ScreenshotPaddingPixels = EffectivePadding(selectedOutput, preset) };
             SelectionMenu.SetPadding(OutputSettings.ScreenshotPaddingPixels);
             selectedInput = preset; selectedInputBounds = bounds; AspectRatio = CaptureAspectRatio.Free; gesture.AspectRatio = AspectRatio;
-            OutputSettings = OutputSettings with { CaptureInputPreset = new(preset.Id, preset.Name) };
+            OutputSettings = OutputSettings with { CaptureInputPreset = preset.Reference };
             lastPointerPosition = pointer;
             lastSnap = lastHeightLock = lastWidthLock = false;
             lastRectangleAction = CaptureKeyAction.None;
@@ -647,7 +647,7 @@ internal sealed partial class SessionController
     {
         var next = preset.Apply(OutputSettings) with
         {
-            ScreenshotPaddingPixels = EffectivePadding(selectedOutput, preset), CaptureInputPreset = new(preset.Id, preset.Name)
+            ScreenshotPaddingPixels = EffectivePadding(selectedOutput, preset), CaptureInputPreset = preset.Reference
         };
         if (next.FreezeFrame == OutputSettings.FreezeFrame && next.IncludeCursor == OutputSettings.IncludeCursor)
         {
@@ -680,7 +680,7 @@ internal sealed partial class SessionController
     {
         OutputSettings = preset.Apply(OutputSettings) with
         {
-            ScreenshotPaddingPixels = EffectivePadding(preset, selectedInput), CaptureOutputPreset = new(preset.Id, preset.Name)
+            ScreenshotPaddingPixels = EffectivePadding(preset, selectedInput), CaptureOutputPreset = preset.Reference
         };
         selectedOutput = preset;
         Destination = AllowedDestination(OutputSettings.DefaultDestination);

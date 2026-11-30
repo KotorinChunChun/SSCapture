@@ -171,6 +171,7 @@ internal static partial class Program
             MagnifierZoom = DemoMagnifierZoom,
             // 画面右下の操作ガイドは録画範囲の外にあるが、右下を録画するスクロール撮影では映り込むため表示しない。
             ShowSelectionGuide = false,
+            // 矩形の全画面ガイド線（v0.1.14から初期値ON）は初期値のまま表示する。
             // Spaceで切り替える基点を「四方と中心」にする（初期値は四方）。固定サイズの枠の基点を中心にできる。
             // ドラッグ中も左下の次が中心になるため、ドラッグ中のSpaceの場面は左下の角から押さない。
             CaptureKeys = settings.CaptureKeys with { SpaceCycle = CaptureAnchorCycle.CornersAndCenter },

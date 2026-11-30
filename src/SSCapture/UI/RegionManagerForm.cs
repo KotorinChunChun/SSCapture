@@ -527,7 +527,7 @@ internal sealed class RegionManagerForm : BrandedForm
         {
             name.Text = ""; shortcut.Value = "";
             var initialMode = profileSettings?.DefaultMode ?? CaptureMode.FixedRegion;
-            captureMode.SelectedIndex = (int)(initialMode is CaptureMode.Application or CaptureMode.Monitor ? CaptureMode.Rectangle : initialMode);
+            captureMode.SelectedIndex = (int)(initialMode.IsPresetTarget() ? CaptureMode.Rectangle : initialMode);
             LoadApplicationChoices(null);
             selectedMonitor = null;
             ShowMonitorTarget();

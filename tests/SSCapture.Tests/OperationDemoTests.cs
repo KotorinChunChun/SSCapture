@@ -17,6 +17,8 @@ internal static partial class Program
             settings.Validate();
             Check(settings.ShareCapturePresentation, "撮影操作の共有表示がOFFだと録画に何も映らない");
             Check(!settings.PlayCaptureSound && !settings.KeepHistory && !settings.ShowSelectionGuide, "効果音・履歴・画面右下の操作ガイドがOFFになっていない");
+            // 全画面ガイド線は初期値のまま映す。掲載ページにも初期値どおり表示していると書いている。
+            Equal(new AppSettings().ApplyDefaults().ShowCrosshairGuide, settings.ShowCrosshairGuide);
             Equal(CaptureAnchorCycle.CornersAndCenter, settings.CaptureKeys.SpaceCycle);
             Equal(DemoMagnifierDots, settings.MagnifierDotCount);
             Equal(DemoMagnifierZoom, settings.MagnifierZoom);

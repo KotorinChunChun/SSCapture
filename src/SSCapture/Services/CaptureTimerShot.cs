@@ -43,7 +43,7 @@ internal sealed class CaptureTimerShot
     }
 
     internal static CaptureTimerShot Registered(SavedRegion region, AppSettings settings) =>
-        new(settings with { DefaultMode = CaptureMode.FixedRegion, CaptureInputPreset = new(region.Id, region.Name) },
+        new(settings with { DefaultMode = CaptureMode.FixedRegion, CaptureInputPreset = region.Reference },
             region.Name, current => TakeRegionAsync(RegionCoordinates.Resolve(region, RegionCoordinates.ReadDisplays()), current));
 
     internal static CaptureTimerShot Window(ResolvedCaptureCommand command, Func<WindowCaptureCommand, CaptureWindow>? resolveWindow,

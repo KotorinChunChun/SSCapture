@@ -40,6 +40,9 @@ internal sealed record CapturePreset
             ScreenshotColorDepth = ColorDepth, OcrSeparator = OcrSeparator }.Validate();
     }
 
+    /// <summary>撮影時の設定情報に記録する、このプリセットのIDと名前。</summary>
+    internal CapturePresetReference Reference => new(Id, Name);
+
     internal AppSettings Apply(AppSettings settings)
     {
         Validate();

@@ -32,7 +32,7 @@ internal static partial class CaptureSession
         {
             DefaultMode = CaptureMode.Monitor, FreezeFrame = false, LimitToStartingMonitor = false,
             IncludeCursor = options.IncludeCursor, DefaultDestination = destination,
-            CaptureInputPreset = new(preset.Id, preset.Name)
+            CaptureInputPreset = preset.Reference
         });
         var selection = new CaptureSelection(target.Bounds, null, destination,
             ReplaySource: new CaptureReplaySource.MonitorPreset(target), RegionName: preset.Name)
