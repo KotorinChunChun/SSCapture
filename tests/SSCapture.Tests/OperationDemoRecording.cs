@@ -15,13 +15,21 @@ namespace SSCapture.Tests;
 // 録画中に利用者の実際のマウス・キー操作を検出したら、押したままのキーを離して中止する。
 internal static partial class Program
 {
-    private static readonly Rectangle DemoMonitor = new(0, 0, 1920, 1080);
-    // 動画はHD（1280×720）で、主モニターの左上を等倍で録画する。架空のデスクトップの窓もこの範囲に収める。
-    private static readonly Rectangle MainRecordArea = new(0, 0, 1280, 720);
-    // スクロール撮影の操作窓は作業領域の右下に出るため、その場面だけは作業領域の右下の1280×720を録画する。
-    private static Rectangle ScrollRecordArea => Screen.PrimaryScreen!.WorkingArea is var area
-        ? new Rectangle(area.Right - MainRecordArea.Width, area.Bottom - MainRecordArea.Height, MainRecordArea.Width, MainRecordArea.Height) : default;
+    // 動画はHD（1280×720）で、主モニターを等倍で録画する。主モニターは1280×720か1920×1080（どちらも左上0,0）とする。
+    // 1280×720ではモニター全体を、1920×1080ではモニターの左上の1280×720を録画する。架空のデスクトップの窓もこの範囲に収める。
+    private static readonly Rectangle HdMonitor = new(0, 0, 1280, 720), FullHdMonitor = new(0, 0, 1920, 1080);
+    private static Rectangle DemoMonitor => Screen.PrimaryScreen!.Bounds;
+    private static readonly Rectangle MainRecordArea = HdMonitor;
+    private static Rectangle ScrollRecordArea => DemoRecordAreas(DemoMonitor, Screen.PrimaryScreen!.WorkingArea)?.Scroll ?? MainRecordArea;
     private static Rectangle RecordArea = MainRecordArea;
+
+    // 主モニターと作業領域から、通常の場面とスクロール撮影の場面の録画範囲を決める。対応しない大きさのモニターではnull。
+    // 1920×1080では、スクロール撮影の操作窓が作業領域の右下に出るため、その場面だけは作業領域の右下の1280×720を録画する。
+    // 1280×720ではモニター全体が録画範囲なので、どの場面も同じ範囲を録画する。
+    private static (Rectangle Main, Rectangle Scroll)? DemoRecordAreas(Rectangle monitor, Rectangle workingArea) =>
+        monitor == HdMonitor ? (MainRecordArea, MainRecordArea)
+        : monitor == FullHdMonitor ? (MainRecordArea, new Rectangle(workingArea.Right - MainRecordArea.Width, workingArea.Bottom - MainRecordArea.Height, MainRecordArea.Width, MainRecordArea.Height))
+        : null;
     // 録画範囲のうち、上の字幕（題名と説明、y＜112）と下のキー表示（y≧644）の帯を除いた範囲。
     // SSCaptureにはポインタ横の案内と拡大鏡をこの範囲の内側に置かせ、録画範囲からのはみ出しと字幕との重なりを防ぐ。
     private const int CaptionTop = 112, CaptionBottom = 644;
@@ -84,9 +92,9 @@ internal static partial class Program
         DemoScene[] scenes = DemoScenes().Where(scene => only.Length == 0 || only.Contains(scene.Id)).ToArray();
         if (scenes.Length == 0) { Console.Error.WriteLine("指定した場面IDがありません。"); return 2; }
         if (!File.Exists(app)) { Console.Error.WriteLine($"SSCapture.exeが見つかりません: {app}"); return 2; }
-        if (Screen.PrimaryScreen?.Bounds != DemoMonitor)
+        if (Screen.PrimaryScreen is not { } primary || DemoRecordAreas(primary.Bounds, primary.WorkingArea) is null)
         {
-            Console.Error.WriteLine($"主モニターが{DemoMonitor.Width}×{DemoMonitor.Height}（左上0,0）のときだけ実行できます。現在: {Screen.PrimaryScreen?.Bounds}");
+            Console.Error.WriteLine($"主モニターが1280×720か1920×1080（左上0,0）のときだけ実行できます。現在: {Screen.PrimaryScreen?.Bounds}");
             return 2;
         }
         string? ffmpeg = FindOnPath("ffmpeg.exe");
@@ -612,7 +620,8 @@ internal static partial class Program
             {
                 FormBorderStyle = FormBorderStyle.None, StartPosition = FormStartPosition.Manual, Bounds = DemoMonitor,
                 // 最前面にすると、コントロール選択でSSCaptureが元の窓を前面へ戻したときに撮影画面より上に出てしまう。
-                // 通常の窓として前面に置き、タスクバーは録画範囲（作業領域）から外す。
+                // 通常の窓として前面に置く。モニター全体を覆う背景が前面にある間はWindowsがタスクバーを背面に下げる。
+                // 録画中にタスクバーが手前に出たら中止する（DemoDriver.TaskbarShown）。
                 ShowInTaskbar = false, BackColor = Color.FromArgb(180, 204, 230), Text = "操作動画の背景"
             };
             Backdrop.Paint += (_, e) =>
@@ -730,7 +739,7 @@ internal static partial class Program
                 if (!Dialog.Visible) Dialog.Show(Entry);
             }
             else Dialog.Hide();
-            // スクロール撮影は録画範囲が右下にずれるため、端だけ映り込む申請フォームも隠す。
+            // スクロール撮影では、手順書の窓と重なる申請フォームと資料の窓を隠す（1920×1080では録画範囲が右下にずれ、端だけ映り込むため）。
             Entry.Visible = layout != DemoLayout.Scroll;
             Report.Visible = layout != DemoLayout.Scroll;
             ArrangeManual(layout == DemoLayout.Scroll);
@@ -866,6 +875,14 @@ internal static partial class Program
             stage.Backdrop.Activate();
             stage.Arrange(scene.Layout);
             await Task.Delay(300);
+            // 背景を前面にしてもタスクバーが下がらない場合は、利用者の実際のタスクバーを映さないよう録画を始めない。
+            var deadline = Stopwatch.StartNew();
+            while (TaskbarShown() is { } point)
+            {
+                if (deadline.ElapsedMilliseconds > 3000)
+                    throw new DemoAbortException($"タスクバーが録画範囲（{point}）に出ています。タスクバーを自動的に隠す設定にしてから、もう一度実行してください。");
+                await Task.Delay(100);
+            }
             await StartRecorderAsync(Raw(scene));
             try { await scene.Run(this, stage); }
             catch
@@ -1166,6 +1183,7 @@ internal static partial class Program
         private void Check(bool requireCapture = true)
         {
             if (physicalInput is not null) throw new DemoAbortException(physicalInput);
+            if (recorder is not null && TaskbarShown() is { } point) throw new DemoAbortException($"録画中にタスクバーが録画範囲（{point}）に出ました。");
             if (!requireCapture || capture is null || capture.HasExited) return;
             nint foreground = GetForegroundWindow();
             GetWindowThreadProcessId(foreground, out uint owner);
@@ -1178,6 +1196,34 @@ internal static partial class Program
                 catch (ArgumentException) { process = owner.ToString(); }
                 throw new DemoAbortException($"録画の対象ではない窓が前面に出ました（{process}、{className}）。");
             }
+        }
+
+        // 作業領域の外の帯（タスクバーの位置）のうち録画範囲に入る部分の数点で、タスクバーが手前に出ていないかを調べる。
+        // 1280×720ではモニター全体を録画するため帯が録画範囲に入る。1920×1080では録画範囲が帯にかからないので調べない。
+        // 手前に出ていれば、その点の画面座標を返す。
+        private static string? TaskbarShown()
+        {
+            Rectangle bounds = DemoMonitor, work = Screen.PrimaryScreen!.WorkingArea;
+            Rectangle[] bands =
+            [
+                Rectangle.FromLTRB(bounds.Left, work.Bottom, bounds.Right, bounds.Bottom),
+                Rectangle.FromLTRB(bounds.Left, bounds.Top, bounds.Right, work.Top),
+                Rectangle.FromLTRB(bounds.Left, bounds.Top, work.Left, bounds.Bottom),
+                Rectangle.FromLTRB(work.Right, bounds.Top, bounds.Right, bounds.Bottom),
+            ];
+            foreach (Rectangle band in bands.Select(band => Rectangle.Intersect(band, RecordArea)).Where(band => band.Width > 0 && band.Height > 0))
+                foreach (int i in new[] { 1, 2, 3 })
+                {
+                    Point point = band.Width >= band.Height
+                        ? new(band.Left + band.Width * i / 4, band.Top + band.Height / 2)
+                        : new(band.Left + band.Width / 2, band.Top + band.Height * i / 4);
+                    nint window = GetAncestor(WindowFromPoint(point), 2);
+                    if (window == 0) continue;
+                    var className = new StringBuilder(64);
+                    _ = GetClassName(window, className, className.Capacity);
+                    if (className.ToString() is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd") return $"{point.X},{point.Y}";
+                }
+            return null;
         }
 
         private void Mark(string? action = null)
@@ -1354,6 +1400,8 @@ internal static partial class Program
         [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool GetCursorPos(out Point point);
         [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool SetCursorPos(int x, int y);
         [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
+        [DllImport("user32.dll")] private static extern nint WindowFromPoint(Point point);
+        [DllImport("user32.dll")] private static extern nint GetAncestor(nint window, uint flags);
         [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint window, out uint processId);
         [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool EnumWindows(EnumWindowsProc callback, nint parameter);
         [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool IsWindowVisible(nint window);

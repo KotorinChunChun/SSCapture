@@ -32,6 +32,15 @@ internal static partial class Program
             Equal(CaptureMode.Scroll, settings.SavedRegions.Single(region => region.Id == DemoScrollPreset).Mode);
         });
 
+        Run("操作風景動画は1280×720ならモニター全体、1920×1080なら左上とスクロール撮影の右下を録画する", () =>
+        {
+            Rectangle hd = new(0, 0, 1280, 720);
+            Equal((hd, hd), DemoRecordAreas(hd, new(0, 0, 1280, 672)));
+            Equal((hd, new Rectangle(640, 312, 1280, 720)), DemoRecordAreas(new(0, 0, 1920, 1080), new(0, 0, 1920, 1032)));
+            Equal(null, DemoRecordAreas(new(0, 0, 2560, 1440), new(0, 0, 2560, 1392)));
+            Equal(null, DemoRecordAreas(new(1920, 0, 1280, 720), new(1920, 0, 1280, 672)));
+        });
+
         Run("操作風景動画の場面は掲載ページと同じ順で、GIFがそろっている", () =>
         {
             string? page = FindOperationVideosPage();
