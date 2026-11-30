@@ -463,7 +463,7 @@ internal static partial class Program
             var issues = (Button)form.Controls.Find("GitHubIssues", true).Single();
             Equal("不具合を報告", issues.Text);
             Equal("https://github.com/KotorinChunChun/SSCapture/issues", (string)issues.Tag!);
-            var page = (TabPage)version.Parent!.Parent!;
+            var page = Ancestors(version).OfType<TabPage>().First();
             Check(!Descendants(page).Any(control => control.Name == "ResetSettingsPage" || control.Text is "ライセンス" or "MIT"),
                 "情報ページに初期化ボタンまたはライセンス欄がある");
         });
@@ -471,6 +471,8 @@ internal static partial class Program
         {
             using var form = NewSettings();
             Equal(WindowTitle.Create("設定"), form.Text);
+            // トップレベルの窓はWindowsが実行中の画面の大きさまでに縮めるため、子ウィンドウにして画面の大きさに左右されずに寸法を決める。
+            form.TopLevel = false;
             form.Size = form.MinimumSize;
             _ = form.Handle;
             foreach (Control child in Descendants(form)) _ = child.Handle;
@@ -482,6 +484,13 @@ internal static partial class Program
             Check(!Descendants(form).OfType<Label>().Any(label => label.Name != "ProductVersion" && label.Text.Contains("SSCapture", StringComparison.Ordinal)),
                 "設定ページにアプリ名見出しが残っている");
             Equal(0, ((TableLayoutPanel)tabs.Parent!).GetRow(tabs));
+            // 設計時の最小（中身1200×800）ではスクロールせずに収まり、1280×720の画面の作業領域（1280×672）では項目を押しつぶさずにページをスクロールする。
+            bool low = false;
+            foreach (bool lowScreen in new[] { false, true })
+            {
+            low = lowScreen;
+            if (low) form.Size = new Size(1280, 672); else form.ClientSize = new Size(1200, 800);
+            Equal(low ? new Size(1280, 672) : new Size(1200, 800), low ? form.Size : form.ClientSize);
             foreach (TabPage page in tabs.TabPages)
             {
                 tabs.SelectedTab = page;
@@ -512,6 +521,7 @@ internal static partial class Program
                 }
                 else CheckFields(page);
             }
+            }
             void CheckShortcutHeaders(DataGridView grid)
             {
                 Font normal = grid.Font;
@@ -538,6 +548,7 @@ internal static partial class Program
                     var footer = actions.Parent?.Name == "WorkShortcutFooter" ? actions.Parent : actions;
                     Check(page.Controls.Cast<Control>().Where(control => control != footer).All(control => control.Bottom <= footer.Top),
                         "ページの項目が初期化ボタンの領域と重なる: " + page.Text);
+                    Check(footer.Parent == page && page.ClientRectangle.Contains(footer.Bounds), "初期化ボタンの列がスクロールの外で見えていない: " + page.Text);
                     if (footer != actions)
                     {
                         var tools = footer.Controls.Find("AdobePhotosShortcut", true).Single();
@@ -547,6 +558,13 @@ internal static partial class Program
                             tools.Right <= actions.Left && footer.ClientRectangle.Contains(tools.Bounds),
                             "競合ツール対策が戻すボタンと同じ行の左端に収まらない");
                     }
+                }
+                if (page.Text != "基本")
+                {
+                    var scroll = page.Controls.OfType<ScrollableControl>().SingleOrDefault(control => control.Name == "PageScroll");
+                    Check(scroll is { AutoScroll: true, Dock: DockStyle.Fill }, "ページの中身がスクロール領域に入っていない: " + page.Text);
+                    Check(scroll!.VerticalScroll.Visible == low,
+                        $"{(low ? "低い画面でページがスクロールしない" : "設計時の大きさでスクロールバーが出る")}: {page.Text} {scroll.ClientSize} min={scroll.AutoScrollMinSize}");
                 }
                 if (page.Controls.Find("PresetCaptureShortcuts", true).SingleOrDefault() is DataGridView grid)
                     CheckShortcutHeaders(grid);
@@ -870,6 +888,10 @@ internal static partial class Program
     {
         foreach (Control child in root.Controls)
         { yield return child; foreach (var nested in Descendants(child)) yield return nested; }
+    }
+    private static IEnumerable<Control> Ancestors(Control control)
+    {
+        for (Control? parent = control.Parent; parent is not null; parent = parent.Parent) yield return parent;
     }
     private static void LayoutTree(Control root)
     {

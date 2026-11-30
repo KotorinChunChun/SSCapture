@@ -77,7 +77,8 @@ internal sealed partial class SettingsForm : BrandedForm
         BackColor = Color.FromArgb(247, 249, 251);
         ForeColor = Color.FromArgb(28, 37, 47);
         ClientSize = new Size(1280, 860);
-        MinimumSize = SizeFromClientSize(new Size(1200, 800));
+        // 1280×720の画面の作業領域（1280×672）にも収まる最小にする。設計時の大きさ（DesignClientSize）より低いときはページをスクロールする。
+        MinimumSize = SizeFromClientSize(new Size(DesignClientSize.Width, 600));
         StartPosition = FormStartPosition.CenterScreen;
         var layout = new TableLayoutPanel { Name = "SettingsLayout", Dock = DockStyle.Fill, Padding = new Padding(12), ColumnCount = 1, RowCount = 3 };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -408,6 +409,15 @@ internal sealed partial class SettingsForm : BrandedForm
             }
             else if (page.Text != "バージョン情報") AddPageActions(page);
         }
+        // 基本ページは自前でスクロールする。ショートカットは内側のタブごとに下端のボタンがあるため、内側のタブをスクロールさせる。
+        foreach (var page in ordered)
+        {
+            if (page == shortcutPage)
+            {
+                foreach (TabPage group in shortcutTabs.TabPages) AddPageScroll(group);
+            }
+            else if (page.Text != "基本") AddPageScroll(page);
+        }
         status = new TextBox { Name = "Status", Dock = DockStyle.Fill, Multiline = true, ReadOnly = true,
             WordWrap = true, ScrollBars = ScrollBars.Vertical, BorderStyle = BorderStyle.None,
             BackColor = BackColor, TabStop = false, Margin = new Padding(8, 6, 8, 6) };
@@ -721,6 +731,37 @@ internal sealed partial class SettingsForm : BrandedForm
         page.Controls.Add(editor);
         page.Controls.Add(explanation);
         return page;
+    }
+
+    // 各ページの配置を決めた設定画面の中身の大きさ。これより小さい画面では項目を押しつぶさずにページをスクロールする。
+    private static readonly Size DesignClientSize = new(1200, 800);
+
+    // ページの中身（下端のボタンの列を除く）をスクロール領域へ移す。ボタンの列はスクロールの外の下端に残し、常に見えるようにする。
+    // スクロール領域はコンテナーにする。Panelにすると、ページを切り替えたときに埋め込みの編集欄（入力・出力プリセット等）へ
+    // フォーカスが入らず、見えないタブ見出しに残る。
+    private void AddPageScroll(TabPage page)
+    {
+        Control[] content = page.Controls.Cast<Control>().Where(control => control.Name is not ("PageResetActions" or "WorkShortcutFooter")).ToArray();
+        var scroll = new ContainerControl { Name = "PageScroll", Dock = DockStyle.Fill, AutoScroll = true, Margin = Padding.Empty };
+        page.SuspendLayout();
+        foreach (Control control in content) page.Controls.Remove(control);
+        scroll.Controls.AddRange(content);
+        page.Controls.Add(scroll);
+        // ドッキングは手前（先頭）のコントロールほど後に配置されるため、下端のボタンの列が先に場所を取り、残りをスクロール領域が埋める。
+        scroll.BringToFront();
+        scroll.Resize += (_, _) => FitPageScroll(scroll);
+        page.ResumeLayout();
+        FitPageScroll(scroll);
+    }
+
+    // スクロール領域の最小の大きさを、設定画面が設計時の大きさのときのスクロール領域の大きさにする。
+    // 設定画面の中身からスクロール領域までの余白は画面の大きさによらず一定なので、現在の差から求める。
+    private void FitPageScroll(ScrollableControl scroll)
+    {
+        if (WindowState == FormWindowState.Minimized || ClientSize.IsEmpty) return;
+        Size margin = ClientSize - scroll.Size;
+        var minimum = new Size(Math.Max(0, DesignClientSize.Width - margin.Width), Math.Max(0, DesignClientSize.Height - margin.Height));
+        if (scroll.AutoScrollMinSize != minimum) scroll.AutoScrollMinSize = minimum;
     }
 
     private static TableLayoutPanel Page(TabControl tabs, string title)

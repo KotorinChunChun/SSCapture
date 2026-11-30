@@ -286,7 +286,8 @@ internal static partial class Program
             Check(output.Contains(form.Controls.Find("WhitePaddingPixels", true).Single()), "出力に白い余白がない");
             Check(output.Contains(form.Controls.Find("ScreenshotColorDepth", true).Single()), "出力に減色がない");
             Check(tabs.TabPages[0].Contains(form.Controls.Find("LimitToStartingMonitor", true).Single()), "モニター制限が基本にない");
-            Check(!((RegionManagerForm)input.Controls[0]).AutoScroll, "入力にスクロールがある");
+            // 編集欄そのものはスクロールしない。画面が低いときだけ、ページのスクロール領域（PageScroll）がまとめてスクロールする。
+            Check(!input.Controls.Find("PageScroll", false).Single().Controls.OfType<RegionManagerForm>().Single().AutoScroll, "入力にスクロールがある");
             Check(input.Contains(form.Controls.Find("SystemAudio", true).Single()), "録画音声が入力にない");
             Equal("取得条件,座標・寸法,録画・音声", string.Join(',', ((TabControl)form.Controls.Find("InputPresetSections", true).Single()).TabPages.Cast<TabPage>().Select(p => p.Text)));
         });

@@ -161,6 +161,6 @@ internal static partial class Program
         static T Field<T>(SettingsForm form, string name) where T : Control => (T)form.Controls.Find(name, true).Single();
 
         static RegionManagerForm FindRegionEditor(SettingsForm form) => Field<TabControl>(form, "SettingsTabs")
-            .TabPages.Cast<TabPage>().Single(page => page.Text == "入力プリセット").Controls.OfType<RegionManagerForm>().Single();
+            .TabPages.Cast<TabPage>().Single(page => page.Text == "入力プリセット").Controls.Find("PageScroll", false).Single().Controls.OfType<RegionManagerForm>().Single();
     }
 }

@@ -98,6 +98,8 @@ internal static partial class Program
             ConsolidationClick(form, "StoreCapturePreset");
             Equal(12, saved!.ScreenshotPaddingPixels);
             form.SelectCategory("出力プリセット");
+            // トップレベルの窓は実行中の画面の大きさまでに縮められるため、子ウィンドウにして寸法を決める。
+            form.TopLevel = false;
             form.Size = form.MinimumSize;
             _ = form.Handle; foreach (var child in Descendants(form)) _ = child.Handle;
             LayoutTree(form);
