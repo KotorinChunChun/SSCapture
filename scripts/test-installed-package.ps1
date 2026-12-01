@@ -3,8 +3,9 @@ param([switch]$ApprovedDedicatedMachine, [string]$FaultSetup, [string]$Version)
 $ErrorActionPreference = 'Stop'
 if (-not $ApprovedDedicatedMachine) { throw 'SSCaptureの登録と稼働状態を一時変更します。専用環境の承認が必要です。' }
 $repository = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot 'managed-payload.ps1')
 if (-not $Version) { $Version = [string](Get-Content -LiteralPath (Join-Path $repository 'tool.json') -Raw | ConvertFrom-Json).version }
-if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw '検証対象版が不正です。' }
+if (-not (Test-ReleaseVersion $Version)) { throw '検証対象版が不正です。' }
 $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\KotorinToys.SSCapture_is1'
 $nativeKey = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\KotorinToys.SSCapture_is1'
 $existing = Get-ItemProperty -LiteralPath $key
@@ -17,7 +18,7 @@ $catalog = Get-Content -LiteralPath (Join-Path $repository "release/v$Version/SS
 if ((Get-FileHash -LiteralPath $setup).Hash -ne $catalog.packages[0].sha256) { throw '検証用setupの台帳不一致です。' }
 $oldSetup = Join-Path $repository 'release/v0.1.2/SSCapture-0.1.2-setup.exe'
 if ((Get-FileHash -LiteralPath $oldSetup).Hash -ne 'D2A79E9ABAC8B202048BFAFD866D45C5A64D48B3859BE6D50920E49A54B5AF15') { throw '既知旧版のハッシュ不一致です。' }
-$run = Join-Path $repository ("dev/history/v$Version/logs/installed-" + [Guid]::NewGuid().ToString('N'))
+$run = Join-Path $repository ("dev/history/v$(Get-HistoryVersion $Version)/logs/installed-" + [Guid]::NewGuid().ToString('N'))
 $backup = Join-Path $run 'backup'
 New-Item -ItemType Directory -Path $backup -Force | Out-Null
 $testRoot = Join-Path $run '日本語 空白の導入先'

@@ -3,8 +3,7 @@ internal static class WindowTitle
 {
     public static string Create(string? screen = null)
     {
-        var version = typeof(WindowTitle).Assembly.GetName().Version!;
-        var product = $"SSCapture - ver {version.Major}.{version.Minor}.{version.Build}";
+        var product = "SSCapture - ver " + AppVersion.Current;
         return string.IsNullOrWhiteSpace(screen) ? product : screen + " - " + product;
     }
 }

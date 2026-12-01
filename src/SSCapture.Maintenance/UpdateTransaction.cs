@@ -118,8 +118,9 @@ internal sealed class UpdateTransaction(TargetValidator validator, Func<string, 
     }
     static void EnsureNotDowngrade(PayloadManifest incoming, ValidatedTarget target)
     {
-        var next = Version.Parse(incoming.Version);
-        if (next < Version.Parse(target.Version) || target.Manifest != null && next < Version.Parse(target.Manifest.Version))
+        // 0.1.14は0.1.14.0と同じ版として、修正版0.1.14.1より古いと比べる。
+        var next = ToolVersion.Parse(incoming.Version);
+        if (next < ToolVersion.Parse(target.Version) || target.Manifest != null && next < ToolVersion.Parse(target.Manifest.Version))
             throw new IOException("登録版または実配布版より古い版への上書きは許可しません。");
     }
     public void ObserveInstalled(string root)

@@ -90,7 +90,11 @@ internal sealed record PayloadManifest(int SchemaVersion, string Id, string Vers
                 throw new IOException("配布目録の項目が不正です。");
         return value;
     }
-    public static bool VersionNumber(string value) => System.Text.RegularExpressions.Regex.IsMatch(value, @"^\d+\.\d+\.\d+$");
+    // 公開版はX.Y.Z、または同じ機能の修正版としてX.Y.Z.N（N≥1）。規則はKotorinToysのToolVersionに合わせる。
+    public static bool VersionNumber(string value) => KotorinToys.ToolVersion.IsRelease(value);
+    // EXE・アセンブリのFileVersionは4つの数字。X.Y.Zは4つ目を0にする。
+    public static string FileVersionOf(string version) =>
+        KotorinToys.ToolVersion.Parse(version).ToString(4);
     public static bool OwnedPath(string path)
     {
         var parts = path.Replace('\\', '/').Split('/');

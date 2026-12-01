@@ -9,12 +9,12 @@
     <Nullable>enable</Nullable>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>assets\SSCapture.ico</ApplicationIcon>
-    <AssemblyVersion>0.1.14.0</AssemblyVersion>
-    <FileVersion>0.1.14.0</FileVersion>
-    <InformationalVersion>0.1.14</InformationalVersion>
-    <Version>0.1.14</Version>
+    <AssemblyVersion>0.1.14.1</AssemblyVersion>
+    <FileVersion>0.1.14.1</FileVersion>
+    <InformationalVersion>0.1.14.1</InformationalVersion>
+    <Version>0.1.14.1</Version>
     <ProductChannel>beta</ProductChannel>
-    <ProductUpdatedOn>2026-11-30</ProductUpdatedOn>
+    <ProductUpdatedOn>2026-12-01</ProductUpdatedOn>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <AppHostDotNetSearch Condition="'$(SelfContained)' != 'true'">AppRelative;Global</AppHostDotNetSearch>

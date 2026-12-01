@@ -113,6 +113,34 @@ await Run("正常停止中に対象が新しくなった場合もダウングレ
     await Rejected(() => transaction.Prepare(f.Root, f.Payload));
     Check(f.Store.Load(f.Root) is null); f.CheckData();
 });
+// 公開済みの版を上書きせず、同じ機能の修正版を第4セグメントで出す（KotorinToysのToolVersionと同じ規則）。
+await Run("第4セグメントの版を認め、X.Y.Z.0や範囲外の版は拒否する", () => Done(() =>
+{
+    foreach (var version in new[] { "0.1.14", "0.1.14.1", "0.1.14.65535" }) Check(PayloadManifest.VersionNumber(version));
+    foreach (var version in new[] { "0.1.14.0", "0.1.14.65536", "0.1", "0.1.14.1.2", "v0.1.14.1", "0.1.14.1 " }) Check(!PayloadManifest.VersionNumber(version));
+}));
+await Run("0.1.14から同じ機能の修正版0.1.14.1へ更新し、EXEの4つ目の版を照合する", async () =>
+{
+    var f = New("0.1.14"); f.WriteInstalledManifest("0.1.14");
+    Check(f.Validator.Validate(f.Root, false, false).Version == "0.1.14");
+    f.SetPayloadVersion("0.1.14.1");
+    await f.Update.Prepare(f.Root, f.Payload); f.InstallPayload();
+    f.Registration = f.Registration! with { Version = "0.1.14.1", Name = "SSCapture 0.1.14.1" };
+    f.Identity = new("SSCapture", "0.1.14.1", "0.1.14.1", "0.1.14.1");
+    f.Update.Commit(f.Root); Check(f.Store.Load(f.Root)?.Phase == "completed"); f.CheckData();
+    Check(f.Validator.Validate(f.Root, false, false).Version == "0.1.14.1");
+    // 修正版の登録に、4つ目が0のEXE（0.1.14のまま）が置かれている状態は認めない。
+    f.Identity = new("SSCapture", "0.1.14.1", "0.1.14.0", "0.1.14.0");
+    await Rejected(() => Done(() => f.Validator.Validate(f.Root, false, false)));
+});
+await Run("修正版0.1.14.1から0.1.14への上書きを拒否する", async () =>
+{
+    var f = New("0.1.14.1"); f.WriteInstalledManifest("0.1.14.1");
+    Check(f.Validator.Validate(f.Root, false, false).Version == "0.1.14.1");
+    f.SetPayloadVersion("0.1.14");
+    await Rejected(() => f.Update.Prepare(f.Root, f.Payload));
+    Check(f.Store.Load(f.Root) is null); f.CheckData();
+});
 await Run("0.1.1の製品定義だけが存在しても登録済みとして退避", async () =>
 {
     var f = New("0.1.1"); f.WriteDefinition("0.1.1");
@@ -454,7 +482,7 @@ sealed class Fixture
     public Fixture(string path, string version)
     {
         Base = path; Directory.CreateDirectory(Root); Directory.CreateDirectory(Payload);
-        Identity = new("SSCapture", version, version + ".0", version + ".0");
+        Identity = new("SSCapture", version, FileVersionOf(version), FileVersionOf(version));
         foreach (var file in new[] { "SSCapture.exe", "SSCapture.dll", "old-runtime.txt" }) File.WriteAllText(Path.Combine(Root, file), "old");
         var old = new PayloadManifest(1, "ss-capture", version, Directory.GetFiles(Root).Select(p => new PayloadFile(Path.GetFileName(p), new FileInfo(p).Length, SafeFiles.Hash(p))).ToArray());
         File.WriteAllText(Path.Combine(Root, "unins000.exe"), "uninstaller fixture");
@@ -483,6 +511,24 @@ sealed class Fixture
         }
     }
     public void WriteDefinition(string version, string id = "ss-capture") => SafeFiles.Write(Path.Combine(Root, "tool.json"), new { schemaVersion = 1, id, name = "SSCapture", appId = "KotorinToys.SSCapture", version, installedExecutable = "SSCapture.exe" });
+    // EXEのFileVersionは4つの数字。3つの数字の版は4つ目を0にする。
+    static string FileVersionOf(string version) => version.Count(c => c == '.') == 2 ? version + ".0" : version;
+    // 目録付きで導入済みの版（0.1.3以降の配布物）にする。
+    public void WriteInstalledManifest(string version)
+    {
+        WriteDefinition(version);
+        var files = Directory.GetFiles(Root).Where(path => Path.GetFileName(path) != "unins000.exe")
+            .Select(path => new PayloadFile(Path.GetFileName(path), new FileInfo(path).Length, SafeFiles.Hash(path))).ToArray();
+        SafeFiles.Write(Path.Combine(Root, "payload-manifest.json"), new PayloadManifest(1, "ss-capture", version, files));
+    }
+    public void SetPayloadVersion(string version)
+    {
+        var manifest = Path.Combine(Payload, "payload-manifest.json");
+        File.Delete(manifest);
+        SafeFiles.Write(Path.Combine(Payload, "tool.json"), new { schemaVersion = 1, id = "ss-capture", name = "SSCapture", appId = "KotorinToys.SSCapture", version, installedExecutable = "SSCapture.exe" });
+        SafeFiles.Write(manifest, new PayloadManifest(1, "ss-capture", version, Directory.GetFiles(Payload)
+            .Select(p => new PayloadFile(Path.GetFileName(p), new FileInfo(p).Length, SafeFiles.Hash(p))).ToArray()));
+    }
     public void CheckData()
     {
         if (File.ReadAllText(Path.Combine(Root, "data", "settings.json")) != "user settings" ||

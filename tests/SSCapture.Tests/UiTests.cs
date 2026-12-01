@@ -467,6 +467,22 @@ internal static partial class Program
             Check(!Descendants(page).Any(control => control.Name == "ResetSettingsPage" || control.Text is "ライセンス" or "MIT"),
                 "情報ページに初期化ボタンまたはライセンス欄がある");
         });
+        Run("版の表示は4つ目が0なら3つの数字、修正版なら4つの数字で、タイトルはtool.jsonの版と一致する", () =>
+        {
+            Equal("0.1.14", AppVersion.Display(new Version(0, 1, 14, 0)));
+            Equal("0.1.14", AppVersion.Display(new Version(0, 1, 14)));
+            Equal("0.1.14.1", AppVersion.Display(new Version(0, 1, 14, 1)));
+            string? definition = null;
+            foreach (string start in new[] { Directory.GetCurrentDirectory(), AppContext.BaseDirectory })
+                for (var directory = new DirectoryInfo(start); directory is not null && definition is null; directory = directory.Parent)
+                    if (File.Exists(Path.Combine(directory.FullName, "tool.json")) && File.Exists(Path.Combine(directory.FullName, "src", "SSCapture", "SSCapture.csproj")))
+                        definition = Path.Combine(directory.FullName, "tool.json");
+            Check(definition is not null, "tool.json が見つからない");
+            using var json = System.Text.Json.JsonDocument.Parse(File.ReadAllText(definition!));
+            string version = json.RootElement.GetProperty("version").GetString()!;
+            Equal(version, AppVersion.Current);
+            Equal("SSCapture - ver " + version, WindowTitle.Create());
+        });
         Run("設定タブの入力欄とボタンが表示領域に収まる", () =>
         {
             using var form = NewSettings();

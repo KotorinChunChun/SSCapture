@@ -1,6 +1,6 @@
 {
   "repository": "https://github.com/KotorinChunChun/KotorinToys",
-  "commit": "7387272ece3c46c0c7f73ac5a85fc87a0b5222bf",
+  "commit": "3c376d10d83f1e91ec66e8e5e4d6e696a2590f21",
   "files": [
     {
       "path": "src/KotorinToys/CatalogModels.cs",
@@ -12,7 +12,7 @@
     },
     {
       "path": "src/KotorinToys/HostProduct.cs",
-      "gitBlob": "c0737fee1c8277d1679aab18725fb01a1447b2b5"
+      "gitBlob": "57f08afc67c5b7df89da2458d4845b24d905d46a"
     },
     {
       "path": "src/KotorinToys/HostSettingsModels.cs",
@@ -24,7 +24,7 @@
     },
     {
       "path": "src/KotorinToys/InstallationDetector.cs",
-      "gitBlob": "c6bbc82fce4b61e9927b1fd6946068a26c13de38"
+      "gitBlob": "dc22e981075251fb449371ad56b7b00f551c474a"
     },
     {
       "path": "src/KotorinToys/InstallationRegistration.cs",
@@ -76,7 +76,7 @@
     },
     {
       "path": "src/KotorinToys/PackageCatalogReader.cs",
-      "gitBlob": "06cc3f14b4bcff382444ec52b08d2e3ac4f62975"
+      "gitBlob": "b5f5adeca9d80c6f1dd76bda866b7c401d4a91a0"
     },
     {
       "path": "src/KotorinToys/PackageModels.cs",
@@ -92,7 +92,7 @@
     },
     {
       "path": "src/KotorinToys/PppaintDistribution.cs",
-      "gitBlob": "30d0fcb927cba07c972aa35608299e24e7656722"
+      "gitBlob": "9b72b3b071c5ddbb19f5d4c0eac0dbea3361cc83"
     },
     {
       "path": "src/KotorinToys/ProductIdentity.cs",
@@ -179,8 +179,12 @@
       "gitBlob": "d57d486dd3d6f00289af5d46eeb0a0b168984f18"
     },
     {
+      "path": "src/KotorinToys/ToolVersion.cs",
+      "gitBlob": "1b3233635bd3a5e4358088078475aa723e24af73"
+    },
+    {
       "path": "src/KotorinToys/TranscriptionDistribution.cs",
-      "gitBlob": "1c53228659466cf6857aa72a1acabef9d5860adf"
+      "gitBlob": "23bc6d1d12f465530a46aa9444f47867007a115b"
     },
     {
       "path": "src/KotorinToys/WindowsToolProcess.cs",

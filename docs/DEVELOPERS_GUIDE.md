@@ -142,7 +142,7 @@ pwsh -File scripts/package.ps1
 - `SSCapture-packages.json`
 - `SSCapture-SHA256SUMS.txt`
 
-版は`tool.json`から取得し、実行ファイル・アセンブリ・ランタイム同梱を検査します。実プッシュ・タグ・Release公開は行いません。公開時は[Release規則](../dev/RELEASE_RULE.md)に従います。
+版は`tool.json`から取得し、実行ファイル・アセンブリ・ランタイム同梱を検査します。同じ機能の修正版は`X.Y.Z.N`（例: 0.1.14.1）とし、作業先は機能の版の`dev/history/vX.Y.Z/logs/`、出力先は`release/vX.Y.Z.N/`になります。実プッシュ・タグ・Release公開は行いません。公開時は[Release規則](../dev/RELEASE_RULE.md)に従います。
 
 明示された公開用生成のみ `-PublicRelease` を指定します。目録の公開状態と未署名種別が切り替わりますが、外部公開は別工程です。生成setupは非実行展開し、発行元と両配置の全ファイル・目録を照合します。秘密情報検査と公式最新ランタイム版の検査が完了しない場合は生成を止めます。
 

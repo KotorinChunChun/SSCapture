@@ -77,7 +77,7 @@ internal sealed class TargetValidator(
         var knownMixedLegacy = registration.Version == "0.1.0" && identity.Version == "0.1.1";
         var executableVersion = knownMixedLegacy ? "0.1.1" : registration.Version;
         if (identity.Product != "SSCapture" || identity.Version != executableVersion ||
-            identity.FileVersion != executableVersion + ".0" || identity.AssemblyVersion != executableVersion + ".0" ||
+            identity.FileVersion != PayloadManifest.FileVersionOf(executableVersion) || identity.AssemblyVersion != PayloadManifest.FileVersionOf(executableVersion) ||
             knownMixedLegacy && !allowLegacy)
             throw new IOException("実EXEの製品名・版が正式登録と一致しません。");
         var definitionPath = SafeFiles.Resolve(root, "tool.json");

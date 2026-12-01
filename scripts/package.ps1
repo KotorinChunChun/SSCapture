@@ -5,13 +5,14 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'managed-payload.ps1')
 $metadata = Get-Content -LiteralPath (Join-Path $projectRoot 'tool.json') -Raw | ConvertFrom-Json
 $version = [string]$metadata.version
-if ($version -notmatch '^\d+\.\d+\.\d+$' -or $metadata.appId -ne 'KotorinToys.SSCapture') { throw '版またはAppIdが不正です。' }
+if (-not (Test-ReleaseVersion $version) -or $metadata.appId -ne 'KotorinToys.SSCapture') { throw '版またはAppIdが不正です。' }
 $project = [xml](Get-Content -LiteralPath (Join-Path $projectRoot 'src\SSCapture\SSCapture.csproj') -Raw)
 $properties = $project.Project.PropertyGroup
+$fileVersion = Get-FileVersionText $version
 $manifest = [xml](Get-Content -LiteralPath (Join-Path $projectRoot 'src\SSCapture\app.manifest') -Raw)
 if ($properties.Version -ne $version -or $properties.InformationalVersion -ne $version -or
-    $properties.AssemblyVersion -ne "$version.0" -or $properties.FileVersion -ne "$version.0" -or
-    $manifest.assembly.assemblyIdentity.version -ne "$version.0") { throw 'ソースの版表記が一致しません。' }
+    $properties.AssemblyVersion -ne $fileVersion -or $properties.FileVersion -ne $fileVersion -or
+    $manifest.assembly.assemblyIdentity.version -ne $fileVersion) { throw 'ソースの版表記が一致しません。' }
 $compiler = Join-Path $projectRoot '.tools\inno\app\ISCC.exe'
 if (-not (Test-Path -LiteralPath $compiler)) { throw '先にpwsh -File scripts/setup-package.ps1を実行してください。' }
 if ((Get-FileHash -LiteralPath $compiler).Hash -ne '29856cf82d9a993afd7da8f99fb89f24d65ce3271c5b042cf387257c8fd7660f' -or
@@ -23,7 +24,7 @@ $extractors = @(Get-ChildItem -LiteralPath (Join-Path $projectRoot '.tools/packa
 if ($extractors.Count -eq 0) { throw '固定SHA-256の非実行展開ツールがありません。setup-package.ps1の取得結果を確認してください。' }
 $extractor = $extractors[0].FullName
 $runtimeVersion = Get-CurrentRuntimeVersion
-$work = Join-Path $projectRoot ("dev/history/v$version/logs/package-" + [Guid]::NewGuid().ToString('N'))
+$work = Join-Path $projectRoot ("dev/history/v$(Get-HistoryVersion $version)/logs/package-" + [Guid]::NewGuid().ToString('N'))
 $stage = Join-Path $work 'app'
 $output = Join-Path $projectRoot ("release/v$version")
 New-Item -ItemType Directory -Path $stage, $output -Force | Out-Null
@@ -55,7 +56,7 @@ foreach ($configuration in Get-ChildItem -LiteralPath $stage -Filter '*.runtimec
         }
     }
 }
-if ([Reflection.AssemblyName]::GetAssemblyName((Join-Path $stage 'SSCapture.dll')).Version.ToString() -ne "$version.0") { throw 'アセンブリ版が一致しません。' }
+if ([Reflection.AssemblyName]::GetAssemblyName((Join-Path $stage 'SSCapture.dll')).Version.ToString() -ne $fileVersion) { throw 'アセンブリ版が一致しません。' }
 $payload = [ordered]@{ schemaVersion = 1; id = 'ss-capture'; version = $version; files = @(Get-PayloadManifest $stage) }
 $payload | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $stage 'payload-manifest.json') -Encoding utf8NoBOM
 Assert-ManagedPayload $stage $version $runtimeVersion

@@ -7,7 +7,7 @@
 | 項目 | 値 |
 | --- | --- |
 | リポジトリ | `KotorinChunChun/SSCapture`、main |
-| 対象の版・タグ | `tool.json` の `version` / `v<version>` |
+| 対象の版・タグ | `tool.json` の `version` / `v<version>`。`X.Y.Z`、または同じ機能の修正版の`X.Y.Z.N`（Nは1〜65535） |
 | AppId | `KotorinToys.SSCapture` |
 | 導入先の既定 | `{localappdata}\Programs\SSCapture` |
 | 対象 | Windows 11 x64、ユーザー単位 |
@@ -34,7 +34,7 @@ pwsh -File scripts/package.ps1
 
 通常テスト後、新規発行先から生成する。FFmpeg/FFprobe/OneOCR/onnxruntime・個人設定・PDBを除外し、版とランタイム同梱を検査する。公開対象はセットアップEXE、`SSCapture-packages.json`、`SSCapture-SHA256SUMS.txt`の3ファイルとする。発行・展開の作業データと検証ログは版別の`logs/`に残す。目録には未署名の公開用ビルドを表す`signature=unsigned-public-build`を記録する。
 
-再生成するとインストーラーのタイムスタンプ等によりSHA256は変わり得る。公開するEXEと同時生成したJSON・SHA256SUMSを組で扱う。GitHubへ掲載済みの版・タグ・成果物は上書きせず、変更時は次の版を作る。
+再生成するとインストーラーのタイムスタンプ等によりSHA256は変わり得る。公開するEXEと同時生成したJSON・SHA256SUMSを組で扱う。GitHubへ掲載済みの版・タグ・成果物は上書きせず、変更時は次の版を作る。機能が同じ修正版は第4セグメントの版（例: v0.1.14.1）にする。KotorinToysは4つの数字の版に対応した版（v0.1.26以降）でなければ修正版を認識しないため、KotorinToysの対応版を先に公開する。
 
 使用ツールは[公式Inno Setup 6.2.2](https://github.com/jrsoftware/issrc/releases/tag/is-6_2_2)と[innoextractのWindowsビルド](https://github.com/UserUnknownFactor/innoextract_win/releases/tag/670)。取得物のSHA256はsetup-package.ps1に固定する。展開のみ行い、システムのインストール・PATH・証明書ストアを変更しない。ライセンスと配布元は[THIRD_PARTY.md](../THIRD_PARTY.md)に記録する。
 

@@ -14,6 +14,28 @@ function Resolve-PayloadPath([string]$Root, [string]$Relative) {
     return $path
 }
 
+# 公開版はX.Y.Z、または同じ機能の修正版としてX.Y.Z.N（Nは1～65535）。KotorinToysのToolVersionと同じ規則にする。
+# X.Y.Z.0とは書かず、X.Y.Zと書く。
+function Test-ReleaseVersion([string]$Version) {
+    if ($Version -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+(\.([0-9]+))?$') { return $false }
+    $parsed = $null
+    if (-not [Version]::TryParse($Version, [ref]$parsed)) { return $false }
+    return $parsed.Revision -eq -1 -or ($parsed.Revision -ge 1 -and $parsed.Revision -le 65535)
+}
+
+# EXE・アセンブリのFileVersionは4つの数字。X.Y.Zは4つ目を0にする。
+function Get-FileVersionText([string]$Version) {
+    if (-not (Test-ReleaseVersion $Version)) { throw "版が不正です: $Version" }
+    if ($Version.Split('.').Count -eq 3) { return "$Version.0" }
+    return $Version
+}
+
+# 修正版（X.Y.Z.N）の作業記録は、機能の版X.Y.Zのdev/historyにまとめる。
+function Get-HistoryVersion([string]$Version) {
+    if (-not (Test-ReleaseVersion $Version)) { throw "版が不正です: $Version" }
+    return ($Version.Split('.')[0..2]) -join '.'
+}
+
 function Get-CurrentRuntimeVersion {
     $metadata = Invoke-RestMethod 'https://builds.dotnet.microsoft.com/dotnet/release-metadata/10.0/releases.json' -TimeoutSec 30
     $version = [string]$metadata.'latest-runtime'
@@ -94,7 +116,7 @@ function Assert-ManagedPayload {
     }
     if ($definition.icon -and -not (Test-Path -LiteralPath (Resolve-PayloadPath $Root $definition.icon) -PathType Leaf)) { throw '製品定義のアイコン参照がありません。' }
     $appInfo = & $ReadVersion (Join-Path $Root 'SSCapture.exe')
-    if ($appInfo.ProductName -cne 'SSCapture' -or $appInfo.ProductVersion -ne $Version -or $appInfo.FileVersion -ne "$Version.0") { throw '配布EXEの製品名・版が一致しません。' }
+    if ($appInfo.ProductName -cne 'SSCapture' -or $appInfo.ProductVersion -ne $Version -or $appInfo.FileVersion -ne (Get-FileVersionText $Version)) { throw '配布EXEの製品名・版が一致しません。' }
     $desktopInfo = & $ReadVersion (Join-Path $Root 'System.Windows.Forms.dll')
     if ($desktopInfo.ProductVersion -notmatch ('^' + [regex]::Escape($RuntimeVersion) + '(\+|$)')) { throw 'Windows Desktopランタイム実体の版が一致しません。' }
     foreach ($config in @('SSCapture.runtimeconfig.json','maintenance/KotorinToys.Maintenance.runtimeconfig.json')) {

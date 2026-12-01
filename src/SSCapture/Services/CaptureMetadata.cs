@@ -49,7 +49,7 @@ internal sealed record CaptureMetadata(string CaptureId, int SchemaVersion, stri
             .Where(p => p.Status != "ok").Select(p => p.Item1).ToArray();
         bool inside = bounds.Contains(pointer.Screen.X, pointer.Screen.Y);
         bool? inPolygon = polygon is null ? null : Contains(polygon, pointer.Screen);
-        return new(Guid.NewGuid().ToString("N"), 1, typeof(CaptureMetadata).Assembly.GetName().Version?.ToString(3) ?? "unknown",
+        return new(Guid.NewGuid().ToString("N"), 1, SSCapture.AppVersion.Current,
             imageAt, context.ObservedAt, PixelBounds.From(bounds), new(bounds.Width, bounds.Height), padding,
             new(checked(bounds.Width + 2 * padding), checked(bounds.Height + 2 * padding)),
             new(pointer.ObservedAt, pointer.Screen, new(x, y), new(checked(x + padding), checked(y + padding)),

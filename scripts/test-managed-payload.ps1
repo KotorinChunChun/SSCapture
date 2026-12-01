@@ -4,7 +4,7 @@ param([string]$OutputRoot)
 $repository = Split-Path -Parent $PSScriptRoot
 $fixtureVersion = [string](Get-Content -LiteralPath (Join-Path $repository 'tool.json') -Raw | ConvertFrom-Json).version
 if (-not $OutputRoot) {
-    $OutputRoot = "dev/history/v$fixtureVersion/logs/payload-fixtures"
+    $OutputRoot = "dev/history/v$(Get-HistoryVersion $fixtureVersion)/logs/payload-fixtures"
 }
 $base = [IO.Path]::GetFullPath($OutputRoot, $repository)
 if (-not $base.StartsWith((Join-Path $repository 'dev\history\'), [StringComparison]::OrdinalIgnoreCase)) { throw 'fixtureは版別ログ配下へ作成してください。' }
@@ -52,6 +52,14 @@ $readVersion = { param($Path)
 }
 function Validate { Assert-ManagedPayload -Root $root -Version '0.1.3' -RuntimeVersion '10.0.13' -ReadVersion $readVersion }
 Case '正常な管理配布物' { Validate }
+# 同じ機能の修正版は第4セグメントで出す（KotorinToysのToolVersionと同じ規則）。
+Case '第4セグメントの版を認め、X.Y.Z.0や範囲外の版は拒否' {
+    foreach ($value in @('0.1.14','0.1.14.1','0.1.14.65535')) { if (-not (Test-ReleaseVersion $value)) { throw "$value を拒否した" } }
+    foreach ($value in @('0.1.14.0','0.1.14.65536','0.1','0.1.14.1.2','v0.1.14.1','0.1.14.1 ')) { if (Test-ReleaseVersion $value) { throw "$value を認めた" } }
+    if ((Get-FileVersionText '0.1.14') -ne '0.1.14.0' -or (Get-FileVersionText '0.1.14.1') -ne '0.1.14.1') { throw 'EXEの版の表記が違う' }
+    Rejected { Get-FileVersionText '0.1.14.0' }
+    if ((Get-HistoryVersion '0.1.14.1') -ne '0.1.14' -or (Get-HistoryVersion '0.1.14') -ne '0.1.14') { throw '記録の版が違う' }
+}
 foreach ($file in @($files) + @('tool.json','SSCapture.runtimeconfig.json','maintenance/KotorinToys.Maintenance.runtimeconfig.json')) {
     Case "必須物欠落 $file" {
         $path = Join-Path $root $file
