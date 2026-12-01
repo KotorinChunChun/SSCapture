@@ -35,7 +35,7 @@ internal static partial class Program
     private const int CaptionTop = 112, CaptionBottom = 644;
     private static Rectangle DemoPresentationArea => Rectangle.FromLTRB(RecordArea.Left, RecordArea.Top + CaptionTop, RecordArea.Right, RecordArea.Top + CaptionBottom);
     private const string DemoMarkerFile = "operation-demo.marker";
-    private const int DemoSnapPixels = 100;
+    private const int DemoSnapPixels = 50;
     private const int DemoMagnifierDots = 20;
     private const int DemoMagnifierZoom = 10;
     private const string DemoScrollPreset = "demo-input-scroll";
@@ -171,7 +171,7 @@ internal static partial class Program
             ShareCapturePresentation = true,
             PlayCaptureSound = false,
             KeepHistory = false,
-            // 既定の20pxではグリッドの変化が動画で見分けにくいため、100pxにする。動画の説明にもこの値を書く。
+            // 既定の20pxではグリッドの変化が動画で見分けにくいため、50pxにする（100pxでは段差が粗すぎた）。動画の説明にもこの値を書く。
             // ウィンドウスナップ距離は既定の20pxのままにする。100pxにすると、窓の辺より先にモニターの端へ吸着してしまう。
             GridStepPixels = DemoSnapPixels,
             // 動画用の拡大鏡は20×20画素を10倍で表示する（レンズは200px。表示の切り替えは中クリック）。
@@ -339,37 +339,43 @@ internal static partial class Program
         // ドラッグ中のキー
         new("drag-space-corners", "ドラッグ中に Space", "範囲を保ったまま、ポインタを次の角へ移して反対側から調整する", async (d, s) =>
         {
-            Rectangle chart = s.Chart;
-            // 左下から右上へドラッグし、Spaceで右上→右下→左下と移る（録画では左下の次が中心になるため、左下からは押さない）。
-            Point start = chart.Location + new Size(40, 200);
+            Rectangle frame = s.ChartFrame;
+            // グラフの内側から右上の角までドラッグし、Spaceで右下→左下と移って、角ごとにグラフの端へ合わせる。
+            // 最後はグラフを曜日の文字まで囲った範囲になる（録画では左下の次が中心になるため、左下からは押さない）。
+            Point start = new(frame.Left + 90, frame.Bottom - 70);
             await d.StartAsync(start);
             await d.WaitAsync(600);
             d.LeftDown();
-            await d.MoveAsync(start + new Size(280, -170), 1000);
+            await d.MoveAsync(new Point(frame.Right, frame.Top), 1000);
             await d.WaitAsync(700);
             // Spaceを押すたびに、ポインタが範囲の角を時計回りに移る。移った角から範囲を広げ直せる。
+            // 右下の角は下へ、左下の角は左へだけ動かし、合わせ済みの辺を崩さない。
             await d.TapKeyAsync(0x20, "Space", 1, 900, movesPointer: true);
-            await d.MoveAsync(d.Pointer + new Size(30, 30), 800);
+            await d.MoveAsync(new Point(frame.Right, frame.Bottom), 800);
             await d.WaitAsync(600);
             await d.TapKeyAsync(0x20, "Space", 1, 900, movesPointer: true);
-            await d.MoveAsync(d.Pointer + new Size(-25, 20), 800);
+            await d.MoveAsync(new Point(frame.Left, frame.Bottom), 800);
             await d.WaitAsync(900);
             d.LeftUp();
             await d.FinishAsync();
         }),
         new("drag-win-aspect", "ドラッグ中に Win", "押したときの縦横比を保ったまま広げる", async (d, s) =>
         {
-            Rectangle chart = s.Chart;
-            await d.StartAsync(chart.Location);
+            Rectangle frame = s.ChartFrame;
+            // グラフの範囲の半分の大きさまでドラッグしてからWinを押し、その縦横比のまま広げてグラフ全体にぴったり合わせる。
+            // 横や縦へだけ動かしても、範囲は縦横比を保って両方向に広がる。
+            await d.StartAsync(frame.Location);
             await d.WaitAsync(600);
             d.LeftDown();
-            await d.MoveAsync(chart.Location + new Size(chart.Width / 2, chart.Height / 2), 700);
+            await d.MoveAsync(frame.Location + new Size(frame.Width / 2, frame.Height / 2), 700);
             await d.WaitAsync(400);
             d.Press(DemoKey.Win);
             await d.WaitAsync(500);
-            await d.MoveAsync(chart.Location + new Size(chart.Width, chart.Height / 2), 700);
-            await d.MoveAsync(chart.Location + new Size(chart.Width * 2 / 3, chart.Height), 700);
-            await d.MoveAsync(chart.Location + new Size(chart.Width, chart.Height), 700);
+            await d.MoveAsync(frame.Location + new Size(frame.Width * 3 / 4, frame.Height / 2), 800);
+            await d.WaitAsync(400);
+            await d.MoveAsync(frame.Location + new Size(frame.Width * 3 / 4, frame.Height), 800);
+            await d.WaitAsync(400);
+            await d.MoveAsync(frame.Location + frame.Size, 700);
             await d.WaitAsync(700);
             d.LeftUp();
             await d.FinishAsync();
@@ -409,34 +415,48 @@ internal static partial class Program
         }),
         new("drag-alt-shift", "ドラッグ中に Alt＋Shift", "高さを固定して、横だけ変える", async (d, s) =>
         {
-            Rectangle chart = s.Chart;
-            await d.StartAsync(chart.Location);
+            Rectangle frame = s.ChartFrame;
+            int x = frame.Left + frame.Width * 2 / 3;
+            await d.StartAsync(frame.Location);
             await d.WaitAsync(600);
             d.LeftDown();
-            await d.MoveAsync(chart.Location + new Size(chart.Width * 2 / 3, chart.Height), 800);
+            await d.MoveAsync(new Point(x, frame.Bottom), 800);
             await d.WaitAsync(400);
             d.Press(DemoKey.Shift, DemoKey.Alt);
             await d.WaitAsync(500);
-            await d.MoveAsync(chart.Location + new Size(chart.Width, chart.Height / 2), 700);
-            await d.MoveAsync(chart.Location + new Size(chart.Width / 3, chart.Height + 50), 900);
-            await d.MoveAsync(chart.Location + new Size(chart.Width, chart.Height + 25), 800);
+            // まず横の位置を変えずに上下へ往復し、高さが変わらないことを見せる。
+            await d.MoveAsync(new Point(x, frame.Top + frame.Height / 3), 900);
+            await d.WaitAsync(300);
+            await d.MoveAsync(new Point(x, frame.Bottom), 900);
+            await d.WaitAsync(400);
+            // 次に縦の位置を変えずに左右へ往復し、幅だけが変わってグラフの右端に合う。
+            await d.MoveAsync(new Point(frame.Left + frame.Width / 3, frame.Bottom), 800);
+            await d.WaitAsync(300);
+            await d.MoveAsync(new Point(frame.Right, frame.Bottom), 900);
             await d.WaitAsync(700);
             d.LeftUp();
             await d.FinishAsync();
         }),
         new("drag-alt-ctrl", "ドラッグ中に Alt＋Ctrl", "幅を固定して、縦だけ変える", async (d, s) =>
         {
-            Rectangle chart = s.Chart;
-            await d.StartAsync(chart.Location);
+            Rectangle frame = s.ChartFrame;
+            int y = frame.Top + frame.Height / 2;
+            await d.StartAsync(frame.Location);
             await d.WaitAsync(600);
             d.LeftDown();
-            await d.MoveAsync(chart.Location + new Size(chart.Width, chart.Height / 2), 800);
+            await d.MoveAsync(new Point(frame.Right, y), 800);
             await d.WaitAsync(400);
             d.Press(DemoKey.Ctrl, DemoKey.Alt);
             await d.WaitAsync(500);
-            await d.MoveAsync(chart.Location + new Size(chart.Width / 2, chart.Height), 700);
-            await d.MoveAsync(chart.Location + new Size(chart.Width + 30, chart.Height / 3), 900);
-            await d.MoveAsync(chart.Location + new Size(chart.Width / 2, chart.Height + 20), 800);
+            // まず縦の位置を変えずに左右へ往復し、幅が変わらないことを見せる。
+            await d.MoveAsync(new Point(frame.Left + frame.Width / 3, y), 900);
+            await d.WaitAsync(300);
+            await d.MoveAsync(new Point(frame.Right, y), 900);
+            await d.WaitAsync(400);
+            // 次に横の位置を変えずに上下へ往復し、高さだけが変わってグラフの下端に合う。
+            await d.MoveAsync(new Point(frame.Right, frame.Top + frame.Height / 4), 800);
+            await d.WaitAsync(300);
+            await d.MoveAsync(new Point(frame.Right, frame.Bottom), 900);
             await d.WaitAsync(700);
             d.LeftUp();
             await d.FinishAsync();
@@ -475,12 +495,15 @@ internal static partial class Program
         {
             Rectangle report = s.Report.Bounds;
             await SnapToWindowAsync(d, report);
+            Point corner = await MoveToVisibleCornerAsync(d, s.Report);
             d.Press(DemoKey.Shift);
             await d.WaitAsync(700);
-            // 高さは固定されるため、ポインタを上下に動かしても変わらない。
-            await d.MoveAsync(new Point(report.Left + 300, report.Bottom - 100), 1400);
-            await d.WaitAsync(500);
-            await d.MoveAsync(new Point(report.Left + 280, report.Bottom + 40), 800);
+            // 高さは固定されるため、横の位置を変えずに上下へ往復しても変わらない。その後、縦の位置を変えずに左へ動かして幅だけを縮める。
+            await d.MoveAsync(new Point(corner.X, corner.Y - 150), 900);
+            await d.WaitAsync(300);
+            await d.MoveAsync(corner, 900);
+            await d.WaitAsync(400);
+            await d.MoveAsync(new Point(report.Left + 280, corner.Y), 1200);
             await d.WaitAsync(1000);
             d.LeftUp();
             await d.FinishAsync();
@@ -489,12 +512,15 @@ internal static partial class Program
         {
             Rectangle report = s.Report.Bounds;
             await SnapToWindowAsync(d, report);
+            Point corner = await MoveToVisibleCornerAsync(d, s.Report);
             d.Press(DemoKey.Ctrl);
             await d.WaitAsync(700);
-            // 幅は固定されるため、ポインタを左右に動かしても変わらない。
-            await d.MoveAsync(new Point(report.Right - 130, report.Top + 240), 1400);
-            await d.WaitAsync(500);
-            await d.MoveAsync(new Point(report.Right + 25, report.Top + 260), 800);
+            // 幅は固定されるため、縦の位置を変えずに左右へ往復しても変わらない。その後、横の位置を変えずに上へ動かして高さだけを縮める。
+            await d.MoveAsync(new Point(corner.X - 200, corner.Y), 900);
+            await d.WaitAsync(300);
+            await d.MoveAsync(corner, 900);
+            await d.WaitAsync(400);
+            await d.MoveAsync(new Point(corner.X, report.Top + 260), 1200);
             await d.WaitAsync(1000);
             d.LeftUp();
             await d.FinishAsync();
@@ -588,6 +614,27 @@ internal static partial class Program
         await d.MoveAsync(new Point(window.Right + 4, window.Bottom + 4), 1300);
         await d.WaitAsync(1000);
     }
+
+    // 吸着した後で辺を固定するキーを押すと、固定していない軸は吸着が外れてポインタの位置に戻る。
+    // ポインタが見えない枠の外にあると、往復の最初に範囲が約11px広がって固定の効果が分かりにくいため、
+    // キーを押す前に、吸着したままポインタを窓の見えている枠の右下の角へ移す。移った先を返す。
+    private static async Task<Point> MoveToVisibleCornerAsync(DemoDriver d, Form window)
+    {
+        Rectangle visible = VisibleFrame(window);
+        var corner = new Point(visible.Right, visible.Bottom);
+        await d.MoveAsync(corner, 400);
+        await d.WaitAsync(300);
+        return corner;
+    }
+
+    // 窓の見えている枠（左右と下の見えない枠を除く、画面座標）。
+    private static Rectangle VisibleFrame(Form window) =>
+        DwmGetWindowAttribute(window.Handle, 9, out FrameRect frame, Marshal.SizeOf<FrameRect>()) == 0
+            ? Rectangle.FromLTRB(frame.Left, frame.Top, frame.Right, frame.Bottom)
+            : throw new DemoAbortException("窓の見えている枠を取得できません。");
+
+    [StructLayout(LayoutKind.Sequential)] private struct FrameRect { public int Left, Top, Right, Bottom; }
+    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(nint window, int attribute, out FrameRect value, int size);
 
     private enum DemoKey : byte { Shift = 0x10, Ctrl = 0x11, Alt = 0x12, Win = 0x5B }
 
@@ -749,6 +796,17 @@ internal static partial class Program
 
         // 資料の窓のグラフの範囲（画面座標）。
         internal Rectangle Chart => chartPanel.RectangleToScreen(ChartArea(chartPanel.ClientSize));
+
+        // グラフを曜日の文字まで余白付きで囲む範囲（画面座標）。撮影結果がグラフの途中で切れないよう、
+        // ドラッグ中のキーの場面はこの範囲にぴったり合わせて確定する。
+        // 幅と高さを偶数にし、半分の大きさから縦横比を保って広げたときに端数なくこの範囲へ届くようにする。
+        internal Rectangle ChartFrame => GraphFrame(Chart);
+
+        internal static Rectangle GraphFrame(Rectangle chart)
+        {
+            Rectangle frame = Rectangle.FromLTRB(chart.Left - 14, chart.Top - 14, chart.Right + 14, chart.Bottom + 32);
+            return new(frame.Location, new Size(frame.Width + frame.Width % 2, frame.Height + frame.Height % 2));
+        }
 
         internal Point Center(Control control) => Center(Bounds(control));
         internal Rectangle Bounds(Control control) => control.RectangleToScreen(control.ClientRectangle);

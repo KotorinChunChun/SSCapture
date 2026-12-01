@@ -41,6 +41,20 @@ internal static partial class Program
             Equal(null, DemoRecordAreas(new(1920, 0, 1280, 720), new(1920, 0, 1280, 672)));
         });
 
+        Run("操作風景動画のドラッグ中のキーの場面は、グラフを曜日の文字まで囲う範囲で確定する", () =>
+        {
+            // 幅と高さが奇数になる軸の範囲でも、囲う範囲は偶数にそろえる。
+            Rectangle chart = new(100, 200, 435, 251);
+            Rectangle frame = DemoStage.GraphFrame(chart);
+            Equal(new Rectangle(86, 186, 464, 298), frame);
+            Check(frame.Contains(Rectangle.FromLTRB(chart.Left, chart.Top, chart.Right, chart.Bottom + 28)), "グラフか曜日の文字がはみ出す");
+            // Winの場面: 半分の大きさで押したときの縦横比のまま、横・縦へ動かしても端数なく囲う範囲に届く。
+            Point start = frame.Location;
+            double ratio = (double)(frame.Width / 2) / (frame.Height / 2);
+            Equal(start + frame.Size, AspectRatios.ConstrainDrag(start, start + new Size(frame.Width * 3 / 4, frame.Height), ratio, null));
+            Equal(start + frame.Size, AspectRatios.ConstrainDrag(start, start + frame.Size, ratio, null));
+        });
+
         Run("操作風景動画の場面は掲載ページと同じ順で、GIFがそろっている", () =>
         {
             string? page = FindOperationVideosPage();
