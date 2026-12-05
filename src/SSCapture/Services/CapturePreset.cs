@@ -20,6 +20,8 @@ internal sealed record CapturePreset
     public int PaddingPixels { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? WhitePaddingPixels { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? PaddingColorArgb { get; init; }
 
     internal int ResolvePadding(int legacyInputPixels) => WhitePaddingPixels ?? legacyInputPixels;
     public WindowCrop WindowCrop { get; init; }
@@ -34,8 +36,9 @@ internal sealed record CapturePreset
         if (string.IsNullOrWhiteSpace(Id) || string.IsNullOrWhiteSpace(Name) || Name.Length > 80)
             throw new ArgumentException("出力プリセット名は1～80文字で指定してください。");
         if (WhitePaddingPixels is < 0 or > ScreenshotPadding.MaximumPixels)
-            throw new ArgumentException("白い余白は0～4096pxで指定してください。");
+            throw new ArgumentException("外側の余白は0～4096pxで指定してください。");
         new AppSettings { DefaultDestination = Destination, ClipboardContent = ClipboardContent, ScreenshotPaddingPixels = PaddingPixels, WindowCrop = WindowCrop,
+            ScreenshotPaddingColorArgb = PaddingColorArgb,
             SaveDirectory = SaveDirectory, FileNamePattern = FileNamePattern, MetadataMode = MetadataMode,
             ScreenshotColorDepth = ColorDepth, OcrSeparator = OcrSeparator }.Validate();
     }
@@ -44,6 +47,7 @@ internal sealed record CapturePreset
     {
         Validate();
         return settings with { DefaultDestination = Destination, ClipboardContent = ClipboardContent, ScreenshotPaddingPixels = ResolvePadding(settings.ScreenshotPaddingPixels),
+            ScreenshotPaddingColorArgb = PaddingColorArgb,
             SaveDirectory = SaveDirectory, FileNamePattern = FileNamePattern,
             WindowCrop = WindowCrop, ScreenshotColorDepth = ColorDepth, OpenFolderAfterSave = OpenFolderAfterSave, OcrSeparator = OcrSeparator,
             SelectedImageEditorId = ImageEditorId ?? "",
@@ -52,7 +56,7 @@ internal sealed record CapturePreset
 
     internal static CapturePreset FromSettings(string name, AppSettings settings) => new()
     {
-        Name = name.Trim(), Destination = settings.DefaultDestination, ClipboardContent = settings.ClipboardContent,
+        Name = name.Trim(), Destination = settings.DefaultDestination, ClipboardContent = settings.ClipboardContent, PaddingColorArgb = settings.ScreenshotPaddingColorArgb,
         WindowCrop = settings.WindowCrop, ColorDepth = settings.ScreenshotColorDepth, OpenFolderAfterSave = settings.OpenFolderAfterSave, OcrSeparator = settings.OcrSeparator,
         SaveDirectory = settings.SaveDirectory, FileNamePattern = settings.FileNamePattern,
         ImageEditorId = settings.SelectedImageEditorId, VideoEditorId = settings.SelectedVideoEditorId, MetadataMode = settings.MetadataMode

@@ -58,11 +58,13 @@ internal sealed partial class OutputRouter(string workRoot, Func<Bitmap, Task>? 
             captureBounds = outputBounds;
             metadata = metadata?.WithCrop(outputBounds);
         }
-        var owned = ScreenshotPadding.Apply(cropped ?? image, settings.ScreenshotPaddingPixels);
+        Color paddingColor = ScreenshotPadding.ResolveColor(settings.ScreenshotPaddingColorArgb);
+        var owned = ScreenshotPadding.Apply(cropped ?? image, settings.ScreenshotPaddingPixels, paddingColor);
         if (settings.ScreenshotColorDepth != ScreenshotColorDepth.Original)
         {
             var padded = owned;
-            try { owned = await Task.Run(() => ScreenshotColors.Apply(padded, settings.ScreenshotColorDepth)); }
+            try { owned = await Task.Run(() => ScreenshotColors.Apply(padded, settings.ScreenshotColorDepth,
+                settings.ScreenshotPaddingPixels > 0 ? paddingColor : null)); }
             finally { padded.Dispose(); }
         }
         DateTimeOffset captureTime = capturedAt ?? namePlan?.CapturedAt ?? DateTimeOffset.Now;

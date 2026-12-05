@@ -38,7 +38,7 @@ internal static partial class Program
             var settings = new AppSettings().ApplyDefaults();
             using var form = new SettingsForm(settings, _ => null, _ => { }, () => []); using var tips = new ToolTip(); SettingsHelp.Apply(form, tips);
             var help = tips.GetToolTip(form.Controls.Find("CapturePresetEditor", true).Single()) ?? "";
-            Check(help.Contains("白い余白") && !help.Contains("入力プリセット"), "出力プリセットの説明が古い");
+            Check(help.Contains("外側の余白") && !help.Contains("入力プリセット"), "出力プリセットの説明が古い");
             string padding = tips.GetToolTip(form.Controls.Find("WhitePaddingPixels", true).Single()) ?? "";
             Check(padding.Contains("0で余白なし") && padding.Contains("空欄のときは0px") && padding.Contains("旧版で入力プリセットに余白を設定していた場合"), "空欄と0の説明がない");
         });
@@ -54,7 +54,6 @@ internal static partial class Program
                 ("外部アプリ", "ImageEditorActions"), ("外部アプリ", "VideoEditorActions"),
                 ("ショートカット", "ShortcutAssignmentActions")
             ];
-            Size? standard = null;
             foreach (var (category, name) in bars)
             {
                 form.SelectCategory(category);
@@ -62,10 +61,10 @@ internal static partial class Program
                 var row = form.Controls.Find(name, true).Single();
                 var buttons = row.Controls.OfType<Button>().ToArray();
                 Check(buttons.Select(b => b.Text.TrimEnd(' ', '▼')).SequenceEqual(["追加", "複製", "保存", "削除"]), "ボタンの順序が異なる");
-                standard ??= buttons[0].Size;
+                Size standard = buttons[0].Size;
                 foreach (var button in buttons)
                 {
-                    Equal(standard.Value, button.Size);
+                    Equal(standard, button.Size);
                     Check(button.Height >= TextRenderer.MeasureText(button.Text, button.Font).Height + 6, $"{button.Name}の高さ不足");
                     Check(row.ClientRectangle.Contains(button.Bounds) && button.FlatStyle == FlatStyle.Flat, $"{button.Name}の位置またはスタイルが異なる");
                 }
@@ -88,6 +87,12 @@ internal static partial class Program
                 Equal(list.Width, button.Width);
                 Check(list.Parent == button.Parent && list.Left == button.Left && button.Top - list.Bottom is >= 0 and <= 8,
                     "既定にするボタンがリスト直下に揃わない");
+                string rowName = category == "入力プリセット" ? "InputPresetActions" : "OutputPresetActions";
+                var actionRow = form.Controls.Find(rowName, true).Single();
+                var buttons = actionRow.Controls.OfType<Button>().ToArray();
+                Equal(list.Parent!.Left + list.Left, actionRow.Left + buttons[0].Left);
+                Equal(list.Parent.Left + list.Right, actionRow.Left + buttons[1].Right);
+                Equal((list.Width - actionRow.LogicalToDeviceUnits(8)) / 2, buttons[0].Width);
             }
 
             var grid = (DataGridView)form.Controls.Find("PresetCaptureShortcuts", true).Single();
@@ -98,6 +103,77 @@ internal static partial class Program
             var group = form.Controls.Find("SelectedShortcutAssignment", true).Single();
             Check(group is GroupBox && group.Contains(form.Controls.Find("PresetCaptureShortcut", true).Single()) &&
                 !group.Contains(form.Controls.Find("PresetCaptureShortcuts", true).Single()), "ショートカットの一覧と編集欄の区別がない");
+        });
+        Run("主キーなしで修飾キーの下書きを保持し、不正入力を拒否して保存後に無効化する", () =>
+        {
+            var settings = new AppSettings().ApplyDefaults() with { LastRecipeShortcut = "" };
+            AppSettings? saved = null;
+            using var form = new SettingsForm(settings, next => { saved = next; return null; }, _ => { }, () => []);
+            form.SelectCategory("ショートカット");
+            var store = (Button)form.Controls.Find("SavePresetCaptureShortcuts", true).Single();
+            var key = (HotkeyEditor)form.Controls.Find("LastRecipeShortcut", true).Single();
+            var combo = (ComboBox)key.Controls.Find("LastRecipeShortcutKey", true).Single();
+            var control = (CheckBox)key.Controls["Ctrl"]!;
+            var shift = (CheckBox)key.Controls["Shift"]!;
+            Check(!store.Enabled && control.Enabled && shift.Enabled, "未変更の保存状態または修飾キーの編集可否が不正");
+            control.Checked = shift.Checked = true;
+            Equal("Ctrl+Shift", key.Value);
+            Check(store.Enabled, "不完全な下書きが変更扱いにならない");
+            var issue = (Label)form.Controls.Find("ShortcutConflict", true).Single();
+            Check(issue.ForeColor == Color.DarkRed && issue.Text.Contains("修飾キーだけ"), "赤字の理由がない");
+            ConsolidationClick(form, store.Name);
+            Equal<AppSettings?>(null, saved);
+            combo.SelectedIndex = combo.FindStringExact("F8");
+            Equal("Ctrl+Shift+F8", key.Value);
+            ConsolidationClick(form, store.Name);
+            Equal("Ctrl+Shift+F8", saved!.LastRecipeShortcut);
+            Check(!store.Enabled, "保存後も保存できる");
+            combo.SelectedIndex = 0;
+            ConsolidationClick(form, store.Name);
+            Equal("Ctrl+Shift+F8", saved.LastRecipeShortcut);
+            control.Checked = shift.Checked = false;
+            ConsolidationClick(form, store.Name);
+            Equal("", saved.LastRecipeShortcut);
+        });
+        Run("3件の出力プリセットだけをまとめて変更し、キー重複時は全件を保存しない", () =>
+        {
+            var settings = new AppSettings().ApplyDefaults();
+            var inputs = settings.SavedRegions;
+            var outputs = settings.CapturePresets;
+            var rows = new PresetCaptureShortcut[]
+            {
+                new("Ctrl+F6", inputs[0].Id, outputs[0].Id),
+                new("Alt+F7", inputs[1].Id, outputs[1].Id),
+                new("Ctrl+Shift+F8", inputs[2].Id, Intent: CaptureIntent.Recording),
+                new("Alt+F9", inputs[3].Id)
+            };
+            int commits = 0;
+            AppSettings? saved = null;
+            using var form = new SettingsForm(settings with { PresetCaptureShortcuts = rows }, next =>
+            { saved = next; commits++; return null; }, _ => { }, () => []);
+            form.SelectCategory("ショートカット");
+            var list = (DataGridView)form.Controls.Find("PresetCaptureShortcuts", true).Single();
+            var output = (ComboBox)form.Controls.Find("ShortcutOutputPreset", true).Single();
+            var store = (Button)form.Controls.Find("SavePresetCaptureShortcuts", true).Single();
+            var last = (HotkeyEditor)form.Controls.Find("LastRecipeShortcut", true).Single();
+            var group = (GroupBox)form.Controls.Find("SelectedShortcutAssignment", true).Single();
+            list.ClearSelection();
+            foreach (int index in new[] { 0, 1, 2 }) list.Rows[index].Selected = true;
+            Equal("3件を選択中", group.Text);
+            Equal("混在", output.SelectedItem?.ToString());
+            Check(!store.Enabled, "行選択だけで変更扱い");
+            output.SelectedIndex = output.FindStringExact(outputs[2].Name);
+            last.Value = rows[1].Key;
+            ConsolidationClick(form, store.Name);
+            Equal(0, commits);
+            last.Value = settings.LastRecipeShortcut;
+            list.ClearSelection();
+            list.Rows[3].Selected = true;
+            ConsolidationClick(form, store.Name);
+            Equal(1, commits);
+            var expected = rows.Select((row, index) => index == 3 ? row : row with { OutputPresetId = outputs[2].Id });
+            Check(saved!.PresetCaptureShortcuts!.SequenceEqual(expected), "選択行の出力以外が変わった");
+            Check(!store.Enabled, "保存後も変更扱い");
         });
         Run("新規は入力4件・出力5件と矩形コピー既定・暗転ON", () =>
         {

@@ -6,6 +6,12 @@ internal static partial class KeyDisplay
 {
     internal static string Binding(string? value) => HotkeyBinding.Parse(value) is { } binding ? Binding(binding) : "なし";
 
+    internal static string DraftBinding(string value)
+    {
+        try { return Binding(value); }
+        catch (ArgumentException) { return value.Replace("+", "＋") + "（主キーなし）"; }
+    }
+
     internal static string Binding(HotkeyBinding binding)
     {
         var labels = new List<string>(5);

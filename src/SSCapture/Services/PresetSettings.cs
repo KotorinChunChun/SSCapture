@@ -342,7 +342,8 @@ internal static class PresetSettings
                 SelectionMethod = settings.SelectionMethod,
                 RecordSystemAudio = settings.RecordSystemAudio, RecordMicrophone = settings.RecordMicrophone, MicrophoneDeviceId = settings.MicrophoneDeviceId }).ToArray(),
             CapturePresets = settings.CapturePresets.Select(p => !p.IsDefault ? p : CapturePreset.FromSettings(p.Name, settings) with
-            { Id = p.Id, IsDefault = true, BuiltInKey = p.BuiltInKey, PaddingPixels = p.PaddingPixels, WhitePaddingPixels = p.WhitePaddingPixels }).ToArray()
+            { Id = p.Id, IsDefault = true, BuiltInKey = p.BuiltInKey, PaddingPixels = p.PaddingPixels, WhitePaddingPixels = p.WhitePaddingPixels,
+                PaddingColorArgb = p.PaddingColorArgb }).ToArray()
         };
     }
     internal static string UniqueId(string seed, IEnumerable<string> ids)

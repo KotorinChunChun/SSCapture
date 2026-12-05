@@ -37,12 +37,7 @@ internal sealed class HotkeyEditor : UserControl
             child.FontChanged += (_, _) => ArrangeControls();
             child.HandleCreated += (_, _) => ArrangeControls();
         }
-        key.SelectedIndexChanged += (_, _) =>
-        {
-            bool enabled = ((KeyItem?)key.SelectedItem)?.Code is not null;
-            win.Enabled = ctrl.Enabled = alt.Enabled = shift.Enabled = enabled;
-            NotifyValueChanged();
-        };
+        key.SelectedIndexChanged += (_, _) => NotifyValueChanged();
         foreach (CheckBox modifier in new[] { win, ctrl, alt, shift }) modifier.CheckedChanged += (_, _) => NotifyValueChanged();
         initialized = true;
         ArrangeControls();
@@ -53,27 +48,33 @@ internal sealed class HotkeyEditor : UserControl
     {
         get
         {
-            if (key.SelectedItem is not KeyItem { Code: { } code }) return "";
             var modifiers = (win.Checked ? HotkeyModifiers.Windows : 0) | (ctrl.Checked ? HotkeyModifiers.Control : 0) |
                 (alt.Checked ? HotkeyModifiers.Alt : 0) | (shift.Checked ? HotkeyModifiers.Shift : 0);
-            return new HotkeyBinding(code, modifiers).ToString();
+            if (key.SelectedItem is KeyItem { Code: { } code }) return new HotkeyBinding(code, modifiers).ToString();
+            return string.Join('+', new[] { win, ctrl, alt, shift }.Where(modifier => modifier.Checked).Select(modifier => modifier.Name));
         }
         set
         {
-            var binding = HotkeyBinding.Parse(value);
-            int index = Enumerable.Range(0, key.Items.Count).FirstOrDefault(i => ((KeyItem)key.Items[i]!).Code == binding?.VirtualKey, -1);
+            string[] parts = value?.Split('+') ?? [];
+            bool modifiersOnly = parts.Length > 0 && parts.All(part => part is "Win" or "Ctrl" or "Alt" or "Shift");
+            var binding = modifiersOnly ? null : HotkeyBinding.Parse(value);
+            int? code = binding?.VirtualKey;
+            int index = Enumerable.Range(0, key.Items.Count).FirstOrDefault(i => ((KeyItem)key.Items[i]!).Code == code, -1);
             if (index < 0) throw new ArgumentException("選択できないキーです。");
             settingValue = true;
             try
             {
-                win.Checked = binding?.Modifiers.HasFlag(HotkeyModifiers.Windows) == true;
-                ctrl.Checked = binding?.Modifiers.HasFlag(HotkeyModifiers.Control) == true;
-                alt.Checked = binding?.Modifiers.HasFlag(HotkeyModifiers.Alt) == true;
-                shift.Checked = binding?.Modifiers.HasFlag(HotkeyModifiers.Shift) == true;
+                win.Checked = IsChecked(win, HotkeyModifiers.Windows);
+                ctrl.Checked = IsChecked(ctrl, HotkeyModifiers.Control);
+                alt.Checked = IsChecked(alt, HotkeyModifiers.Alt);
+                shift.Checked = IsChecked(shift, HotkeyModifiers.Shift);
                 key.SelectedIndex = index;
             }
             finally { settingValue = false; }
             NotifyValueChanged();
+
+            bool IsChecked(CheckBox checkbox, HotkeyModifiers modifier) =>
+                modifiersOnly ? parts.Contains(checkbox.Name) : binding?.Modifiers.HasFlag(modifier) == true;
         }
     }
     private static CheckBox Modifier(string name, Keys key)

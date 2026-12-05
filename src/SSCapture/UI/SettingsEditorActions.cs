@@ -23,6 +23,31 @@ internal static class SettingsEditorActions
         return row;
     }
 
+    internal static Control CreatePresetRow(string name, Control list, Button add, Button duplicate, Button save, Button delete)
+    {
+        var row = CreateRow(name, add, duplicate, save, delete);
+        void FitButtons()
+        {
+            if (list.Width <= 16) return;
+            int gap = Math.Max(1, row.LogicalToDeviceUnits(8));
+            int width = (list.Width - gap) / 2;
+            row.SuspendLayout();
+            foreach (Button button in row.Controls)
+            {
+                button.Width = width;
+                var margin = button.Margin;
+                margin.Right = button == add ? list.Width - width * 2 : button == delete ? 0 : gap;
+                button.Margin = margin;
+            }
+            row.ResumeLayout();
+        }
+        list.SizeChanged += (_, _) => FitButtons();
+        row.SizeChanged += (_, _) => FitButtons();
+        row.DpiChangedAfterParent += (_, _) => FitButtons();
+        FitButtons();
+        return row;
+    }
+
     internal static Button CreateButton(string text, string name, Action action, ButtonRole role = ButtonRole.Secondary)
     {
         var button = SettingsForm.MakeButton(text, name, role);

@@ -111,10 +111,10 @@ internal static partial class Program
             ((CheckBox)editor.Controls.Find("Shift", true).Single()).Checked = true;
             Equal(2, changes.Count); Equal("Win+Ctrl+Shift+G", changes[1]);
             ((ComboBox)editor.Controls.Find("ChangedShortcutKey", true).Single()).SelectedIndex = 0;
-            Equal(3, changes.Count); Equal("", changes[2]);
-            editor.Value = ""; Equal(3, changes.Count);
+            Equal(3, changes.Count); Equal("Win+Ctrl+Shift", changes[2]);
+            editor.Value = ""; Equal(4, changes.Count);
             try { editor.Value = "Escape"; } catch (ArgumentException) { }
-            Equal(3, changes.Count); Equal("", editor.Value);
+            Equal(4, changes.Count); Equal("", editor.Value);
         });
 
         Run("新規範囲名はキー略号と座標寸法へ追随し手入力後は保持", () =>

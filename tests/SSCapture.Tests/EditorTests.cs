@@ -66,12 +66,12 @@ internal static partial class Program
         Run("ショートカット選択部品が4修飾・PrintScreen・数字・なしを往復", () =>
         {
             using var editor = new HotkeyEditor("Key1", "Win+Shift+S");
-            foreach (string value in new[] { "Win+Shift+S", "PrintScreen", "Ctrl+Alt+F8", "Win+Ctrl+Alt+Shift+9", "" })
+            foreach (string value in new[] { "Win+Shift+S", "PrintScreen", "Ctrl+Alt+F8", "Win+Ctrl+Alt+Shift+9", "Ctrl+Shift", "" })
             { editor.Value = value; Equal(value, editor.Value); }
             var combo = (ComboBox)editor.Controls.Find("Key1Key", true).Single();
             Equal("なし", combo.SelectedItem!.ToString());
             Check(combo.Items.Count > 80, "通常キーの選択肢が不足");
-            Check(!editor.Controls.Find("Win", true).Single().Enabled, "なしの時は修飾キー無効");
+            Check(editor.Controls.Find("Win", true).Single().Enabled, "主キーがなしのとき修飾キーが無効");
         });
         Run("編集アプリプリセットは既定で同じファイルを渡す", () =>
         {

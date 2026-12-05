@@ -89,6 +89,7 @@ internal static class CaptureSettingsSidecar
             Screenshot = still ? new
             {
                 PaddingPixels = settings.ScreenshotPaddingPixels,
+                PaddingColorArgb = ScreenshotPadding.ResolveColor(settings.ScreenshotPaddingColorArgb).ToArgb(),
                 ColorDepth = settings.ScreenshotColorDepth,
                 WindowCrop = new { crop.Top, crop.Bottom, crop.Left, crop.Right }
             } : null,

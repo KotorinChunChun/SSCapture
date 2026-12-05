@@ -29,7 +29,7 @@ internal static class ScreenshotColors
     private static bool Reserved(int color) => color is 0 or -1 or unchecked((int)0xff000000);
 
     // 元画像は変更せず、インデックス形式の独立画像を返す。
-    public static Bitmap Apply(Bitmap source, ScreenshotColorDepth depth)
+    public static Bitmap Apply(Bitmap source, ScreenshotColorDepth depth, Color? exactColor = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         if (!Enum.IsDefined(depth)) throw new ArgumentException("静止画の減色指定が正しくありません。");
@@ -39,6 +39,8 @@ internal static class ScreenshotColors
         var exact = new HashSet<int>();
         var reserved = new HashSet<int>();
         var row = new byte[checked(source.Width * 4)];
+        int? reservedArgb = exactColor?.ToArgb();
+        bool KeepExact(int color) => Reserved(color) || color == reservedArgb;
         var bounds = new Rectangle(Point.Empty, source.Size);
         var input = source.LockBits(bounds, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
         try
@@ -50,7 +52,7 @@ internal static class ScreenshotColors
                 {
                     int argb = Argb(row, x);
                     if (exact.Count <= limit) exact.Add(argb);
-                    if (Reserved(argb)) { reserved.Add(argb); continue; }
+                    if (KeepExact(argb)) { reserved.Add(argb); continue; }
                     var color = Color.FromArgb(argb);
                     int key = Key(color);
                     if (!histogram.TryGetValue(key, out var bin)) histogram[key] = bin = new();
@@ -98,7 +100,7 @@ internal static class ScreenshotColors
                         for (int x = 0; x < source.Width; x++)
                         {
                             int argb = Argb(row, x * 4);
-                            int index = lossless || Reserved(argb) ? exactIndices[argb] : indices[Key(Color.FromArgb(argb))];
+                            int index = lossless || KeepExact(argb) ? exactIndices[argb] : indices[Key(Color.FromArgb(argb))];
                             if (depth == ScreenshotColorDepth.Indexed8) packed[x] = (byte)index;
                             else packed[x / 2] |= (byte)(index << (x % 2 == 0 ? 4 : 0));
                         }

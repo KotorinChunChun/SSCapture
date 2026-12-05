@@ -145,7 +145,7 @@ internal sealed class CaptureContextMenu : ContextMenuStrip
         }
         if (changePadding is not null)
         {
-            var parent = Menu("白い余白", "ScreenshotPaddingMenu", output.DropDownItems);
+            var parent = Menu("外側に余白を追加", "ScreenshotPaddingMenu", output.DropDownItems);
             foreach (int pixels in new[] { 0, 10, 20, 50 }) paddings[pixels] = Item($"{pixels}px", "Padding" + pixels, () => changePadding(pixels), parent.DropDownItems);
             SetPadding(defaultPadding);
         }
@@ -260,7 +260,7 @@ internal sealed class CaptureContextMenu : ContextMenuStrip
 
     internal void AddWindowCropOptions(Action usePreset, Action disable)
     {
-        windowCrop = Menu("選択したウィンドウの内側の切り抜き", "WindowCropOptions", Command("CaptureOutputGroup").DropDownItems);
+        windowCrop = Menu("内側を切り抜く", "WindowCropOptions", Command("CaptureOutputGroup").DropDownItems);
         presetCrop = Item("プリセット値を使う", "WindowCropPreset", usePreset, windowCrop.DropDownItems);
         noCrop = Item("今回は切り抜かない", "WindowCropOff", disable, windowCrop.DropDownItems);
         windowCrop.Available = currentMode is CaptureMode.Rectangle or CaptureMode.Window;
@@ -301,7 +301,7 @@ internal sealed class CaptureContextMenu : ContextMenuStrip
     internal void SetGuide(bool enabled) { var item = AllCommands.FirstOrDefault(i => i.Name == "ShowSelectionGuide"); if (item is not null) item.Checked = enabled; }
     internal void SetRatio(CaptureAspectRatio ratio) { foreach (var pair in ratios) pair.Value.Checked = pair.Key == ratio; }
     internal void SetPadding(int pixels)
-    { foreach (var pair in paddings) pair.Value.Checked = pair.Key == pixels; var parent = AllCommands.FirstOrDefault(i => i.Name == "ScreenshotPaddingMenu"); if (parent is not null) parent.Text = $"白い余白（{pixels}px）"; }
+    { foreach (var pair in paddings) pair.Value.Checked = pair.Key == pixels; var parent = AllCommands.FirstOrDefault(i => i.Name == "ScreenshotPaddingMenu"); if (parent is not null) parent.Text = $"外側に余白を追加（{pixels}px）"; }
     internal void SetDestination(OutputDestination selected)
     { currentDestination = selected; foreach (var pair in destinations) pair.Value.Checked = selected.HasFlag(pair.Key); var item = AllCommands.FirstOrDefault(i => i.Name == "MetadataModeMenu"); if (item is not null) item.Enabled = selected.HasFlag(OutputDestination.File); }
     internal void UpdateEditing(AppSettings settings, Size size, CaptureAnchor anchor, bool limited)

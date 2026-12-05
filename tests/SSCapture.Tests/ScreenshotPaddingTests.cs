@@ -1,4 +1,5 @@
 using System.Drawing.Imaging;
+using SSCapture.Capture;
 using SSCapture.Services;
 using SSCapture.UI;
 
@@ -80,7 +81,7 @@ internal static partial class Program
         {
             AppSettings? saved = null;
             using var form = new SettingsForm(new AppSettings { ScreenshotPaddingPixels = 12 }, next => { saved = next; return null; }, _ => { }, () => []);
-            var input = (TextBox)form.Controls.Find("WhitePaddingPixels", true).Single();
+            var input = (NumericUpDown)form.Controls.Find("WhitePaddingPixels", true).Single();
             var tabs = (TabControl)form.Controls.Find("SettingsTabs", true).Single();
             Equal("基本", tabs.TabPages[0].Text);
             Check(tabs.TabPages.Cast<TabPage>().Single(p => p.Text == "出力プリセット").Contains(input), "余白欄が出力プリセットにない");
@@ -94,7 +95,7 @@ internal static partial class Program
             input.Text = "4097";
             ConsolidationClick(form, "StoreCapturePreset");
             Equal(4096, saved!.ScreenshotPaddingPixels);
-            input.Clear();
+            input.Text = "";
             ConsolidationClick(form, "StoreCapturePreset");
             Equal(12, saved!.ScreenshotPaddingPixels);
             form.SelectCategory("出力プリセット");
@@ -102,13 +103,83 @@ internal static partial class Program
             _ = form.Handle; foreach (var child in Descendants(form)) _ = child.Handle;
             LayoutTree(form);
             Check(input.Height >= 24 && input.Parent!.ClientRectangle.Contains(input.Bounds), "余白欄が見切れる");
-            var basic = (TableLayoutPanel)input.Parent!;
-            Equal(7, basic.GetRow(input));
+            var padding = (TableLayoutPanel)input.Parent!;
+            var basic = (TableLayoutPanel)padding.Parent!;
+            Equal(6, basic.GetRow(padding));
             form.Height += 500;
             LayoutTree(form);
-            var label = basic.GetControlFromPosition(0, basic.GetRow(input))!;
-            Check(Math.Abs(label.Top + label.Height / 2 - (input.Top + input.Height / 2)) <= 8,
+            var label = basic.GetControlFromPosition(0, basic.GetRow(padding))!;
+            Check(Math.Abs(label.Top + label.Height / 2 - (padding.Top + input.Top + input.Height / 2)) <= 8,
                 "画面を高くすると余白ラベルと入力欄が離れる");
+        });
+        Run("切り抜き後に各辺へ指定色を加え、両減色モードで余白色を保持する", () => WithOutputDirectory(directory => RunOutputTask(async () =>
+        {
+            var chosen = Color.FromArgb(91, 203, 142);
+            using var source = new Bitmap(640, 480);
+            using (var graphics = Graphics.FromImage(source))
+            {
+                for (int x = 0; x < source.Width; x++)
+                {
+                    using var pen = new Pen(Color.FromArgb(16 + x % 240, x / 3 % 256, x / 5 % 256));
+                    graphics.DrawLine(pen, x, 0, x, source.Height);
+                }
+            }
+            var preset = new CapturePreset { Name = "色付き余白", WhitePaddingPixels = 5,
+                PaddingColorArgb = chosen.ToArgb(), WindowCrop = new(10, 20, 30, 40) };
+            var legacy = (preset with { PaddingColorArgb = null }).Apply(OutputSettings(directory));
+            Equal(Color.White.ToArgb(), ScreenshotPadding.ResolveColor(legacy.ScreenshotPaddingColorArgb).ToArgb());
+            var replay = new CaptureReplaySource.Windows([], true, false, true);
+            foreach (var depth in Enum.GetValues<ScreenshotColorDepth>())
+            {
+                var settings = (preset with { ColorDepth = depth }).Apply(OutputSettings(directory));
+                bool copied = false;
+                using var router = new OutputRouter(Path.Combine(directory, "work"), image =>
+                {
+                    Equal(new Size(580, 460), image.Size);
+                    Equal(chosen.ToArgb(), image.GetPixel(4, 230).ToArgb());
+                    Equal(chosen.ToArgb(), image.GetPixel(575, 230).ToArgb());
+                    Equal(chosen.ToArgb(), image.GetPixel(290, 4).ToArgb());
+                    Equal(chosen.ToArgb(), image.GetPixel(290, 455).ToArgb());
+                    if (depth == ScreenshotColorDepth.Original)
+                        Equal(source.GetPixel(30, 10).ToArgb(), image.GetPixel(5, 5).ToArgb());
+                    copied = true;
+                    return Task.CompletedTask;
+                });
+                await router.ScreenshotAsync(source, OutputDestination.Clipboard, settings, replaySource: replay);
+                Check(copied, "画像が出力されない");
+            }
+        })));
+        Run("切り抜き欄は模式図の上下左右に並び、拡大しても余白欄と重ならない", () =>
+        {
+            foreach (float scale in new[] { 1f, 1.25f, 1.5f })
+            {
+                using var form = new SettingsForm(new AppSettings(), _ => null, _ => { }, () => []);
+                form.SelectCategory("出力プリセット");
+                form.Size = form.MinimumSize;
+                _ = form.Handle;
+                foreach (Control child in Descendants(form)) _ = child.Handle;
+                if (scale != 1) form.Scale(new SizeF(scale, scale));
+                LayoutTree(form);
+                Control Find(string name) => form.Controls.Find(name, true).Single();
+                Rectangle Area(string name)
+                {
+                    Control field = Find(name);
+                    return new Rectangle(field.PointToScreen(Point.Empty), field.ClientSize);
+                }
+                var diagram = Area("WindowCropDiagram");
+                var top = Area("WindowCropTop");
+                var bottom = Area("WindowCropBottom");
+                var left = Area("WindowCropLeft");
+                var right = Area("WindowCropRight");
+                var width = Area("WhitePaddingPixels");
+                var color = Area("PaddingColor");
+                Check(top.Bottom <= diagram.Top && bottom.Top >= diagram.Bottom, $"{scale}: 切り抜きの上下がずれている");
+                Check(left.Right <= diagram.Left && right.Left >= diagram.Right, $"{scale}: 切り抜きの左右がずれている");
+                Check(Math.Abs(top.Left + top.Width / 2 - (diagram.Left + diagram.Width / 2)) <= 3 &&
+                    Math.Abs(bottom.Left + bottom.Width / 2 - (diagram.Left + diagram.Width / 2)) <= 3, $"{scale}: 上下の中心がずれている");
+                Check(width.Top >= bottom.Bottom && width.Right <= color.Left && Math.Abs(width.Width - color.Width) <= 5,
+                    $"{scale}: 余白入力欄が重なるか幅が異なる");
+            }
         });
         Run("白余白はコピー・保存・外部アプリ・履歴に共通で適用し撮影座標を変えない", () => WithOutputDirectory(directory => RunOutputTask(async () =>
         {

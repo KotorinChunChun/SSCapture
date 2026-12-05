@@ -10,7 +10,7 @@ internal sealed record PresetCaptureShortcut(string Key, string? InputPresetId =
     public bool LegacyMonitorOutput { get; init; }
 
     internal string IntentLabel => Intent == CaptureIntent.Recording ? "録画" : "静止画";
-    internal string Label(int index) => $"{IntentLabel}の割り当て {index + 1}（{KeyDisplay.Binding(Key)}）";
+    internal string Label(int index) => $"{IntentLabel}の割り当て {index + 1}（{KeyDisplay.DraftBinding(Key)}）";
     internal bool UsesNormalSelection => Intent == CaptureIntent.Screenshot && InputPresetId is null && SelectRangeWithDefaultInput;
     internal bool UsesDirectCapture(SavedRegion input) =>
         Intent == CaptureIntent.Screenshot && !UsesNormalSelection && input.UseFixedCoordinates;

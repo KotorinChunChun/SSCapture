@@ -84,11 +84,11 @@ internal static partial class Program
             using var menu = new CaptureContextMenu(OutputDestination.Clipboard, _ => { }, () => { }, () => { },
                 defaultPadding: 7, changePadding: p => padding = p, presets: [preset], applyPreset: p => selected = p);
             var margins = (ToolStripMenuItem)menu.Command("ScreenshotPaddingMenu")!;
-            Equal("白い余白（7px）", margins.Text); Equal(4, margins.DropDownItems.Count);
+            Equal("外側に余白を追加（7px）", margins.Text); Equal(4, margins.DropDownItems.Count);
             Equal("0px,10px,20px,50px", string.Join(",", margins.DropDownItems.Cast<ToolStripItem>().Select(i => i.Text)));
             ((ToolStripMenuItem)margins.DropDownItems[2]).PerformClick(); Equal(20, padding);
             ((ToolStripMenuItem)margins.DropDownItems[3]).PerformClick(); Equal(50, padding);
-            menu.SetPadding(50); Equal("白い余白（50px）", margins.Text);
+            menu.SetPadding(50); Equal("外側に余白を追加（50px）", margins.Text);
             ((ToolStripMenuItem)margins.DropDownItems[0]).PerformClick(); Equal(0, padding);
             Check(menu.Command("CaptureOutputGroup").DropDownItems.Contains(margins), "白い余白が出力メニューにない");
             var presets = (ToolStripMenuItem)menu.Command("CapturePresetMenu")!;

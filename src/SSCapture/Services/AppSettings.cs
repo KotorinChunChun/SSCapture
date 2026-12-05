@@ -49,6 +49,8 @@ internal sealed record AppSettings
     public CaptureMetadataMode MetadataMode { get; init; }
     public bool LimitToStartingMonitor { get; init; } = true;
     public int ScreenshotPaddingPixels { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? ScreenshotPaddingColorArgb { get; init; }
     public ScreenshotColorDepth ScreenshotColorDepth { get; init; }
     public WindowCrop WindowCrop { get; init; }
     public bool Grid20 { get; init; }
@@ -177,6 +179,8 @@ internal sealed record AppSettings
             throw new ArgumentException("OneOCRフォルダは絶対パスか空欄（自動検出）を指定してください。");
         if (!Enum.IsDefined(DefaultMode)) throw new ArgumentException("撮影モードが正しくありません。");
         if (!Enum.IsDefined(ScreenshotColorDepth)) throw new ArgumentException("静止画の減色指定が正しくありません。");
+        if (ScreenshotPaddingColorArgb is int paddingColor && (uint)paddingColor >> 24 != 255)
+            throw new ArgumentException("外側の余白色には不透明な色を指定してください。");
         if (ScreenshotPaddingPixels is < 0 or > ScreenshotPadding.MaximumPixels)
             throw new ArgumentException($"画像の余白は0～{ScreenshotPadding.MaximumPixels}pxで指定してください。");
         if (!Enum.IsDefined(NotificationCorner)) throw new ArgumentException("通知の表示位置が正しくありません。");

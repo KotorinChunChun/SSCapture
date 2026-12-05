@@ -60,8 +60,14 @@ internal sealed partial class SettingsForm
                 presetShortcutEditor.LoadRows(committed.PresetCaptureShortcuts ?? []);
                 lastRecipeKey.Value = committed.LastRecipeShortcut;
             });
-            void Refresh() => revert.Enabled = lastRecipeKey.Value != committed.LastRecipeShortcut ||
-                !presetShortcutEditor.Rows.SequenceEqual(committed.PresetCaptureShortcuts ?? []);
+            void Refresh()
+            {
+                var candidate = ReadWorkingShortcuts();
+                bool changed = candidate.LastRecipeShortcut != committed.LastRecipeShortcut ||
+                    !candidate.PresetCaptureShortcuts!.SequenceEqual(committed.PresetCaptureShortcuts ?? []);
+                revert.Enabled = changed;
+                presetShortcutEditor.SetValidation(changed, changed ? WorkingShortcutError(candidate) : null);
+            }
             presetShortcutEditor.DraftChanged += (_, _) => Refresh();
             lastRecipeKey.ValueChanged += (_, _) => Refresh();
             refreshSettingControls += Refresh;

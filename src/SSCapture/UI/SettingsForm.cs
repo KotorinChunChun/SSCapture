@@ -521,29 +521,44 @@ internal sealed partial class SettingsForm : BrandedForm
         if (disposing) { statusTimer.Dispose(); settingTips.Dispose(); }
         base.Dispose(disposing);
     }
-    private void SaveWorkingShortcuts()
+    private AppSettings ReadWorkingShortcuts()
     {
         var rows = presetShortcutEditor.Rows;
         var addedInputs = shortcutResetInputs.Where(input => rows.Any(row => row.InputPresetId == input.Id) &&
             committed.SavedRegions.All(preset => preset.Id != input.Id)).ToArray();
         var addedOutput = shortcutResetOutput is { } output && rows.Any(row => row.OutputPresetId == output.Id)
             && committed.CapturePresets.All(preset => preset.Id != output.Id) ? output : null;
-        var error = CommitEditorSettings(committed with
+        return committed with
         {
             PresetCaptureShortcuts = rows,
             LastRecipeShortcut = lastRecipeKey.Value,
             SavedRegions = addedInputs.Length == 0 ? committed.SavedRegions : [.. committed.SavedRegions, .. addedInputs],
             CapturePresets = addedOutput is null ? committed.CapturePresets : [.. committed.CapturePresets, addedOutput]
-        });
+        };
+    }
+
+    private string? WorkingShortcutError(AppSettings candidate)
+    {
+        try { HotkeyBinding.ValidateSettings(candidate); return null; }
+        catch (ArgumentException ex) { return ex.Message; }
+    }
+
+    private void SaveWorkingShortcuts()
+    {
+        int presetInputCount = committed.SavedRegions.Length;
+        int presetOutputCount = committed.CapturePresets.Length;
+        var candidate = ReadWorkingShortcuts();
+        var error = WorkingShortcutError(candidate) ?? CommitEditorSettings(candidate);
         if (error is null)
         {
             shortcutResetInputs = [];
             shortcutResetOutput = null;
-            if (addedInputs.Length != 0) inputPresetEditor.LoadRestoredRegions(committed.SavedRegions);
-            if (addedOutput is not null)
+            if (candidate.SavedRegions.Length != presetInputCount) inputPresetEditor.LoadRestoredRegions(committed.SavedRegions);
+            if (candidate.CapturePresets.Length != presetOutputCount)
                 presetEditor.LoadPresets(committed.CapturePresets, committed.CapturePresets.Single(preset => preset.IsDefault).Id);
             RefreshPresetShortcutChoices();
         }
+        else presetShortcutEditor.SetValidation(true, error);
         SetStatus(error ?? "PC作業中のショートカットを保存しました。", error is not null);
     }
 

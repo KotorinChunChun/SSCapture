@@ -8,7 +8,7 @@ internal sealed class PresetCaptureShortcutEditor : UserControl
     private readonly DataGridView list = new()
     {
         Name = "PresetCaptureShortcuts", Dock = DockStyle.Fill, ReadOnly = true, RowHeadersVisible = false,
-        SelectionMode = DataGridViewSelectionMode.FullRowSelect, MultiSelect = false, AllowUserToAddRows = false,
+        SelectionMode = DataGridViewSelectionMode.FullRowSelect, MultiSelect = true, AllowUserToAddRows = false,
         AllowUserToDeleteRows = false, AllowUserToResizeRows = false, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
         ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize,
         ColumnHeadersDefaultCellStyle = new DataGridViewCellStyle
@@ -20,13 +20,16 @@ internal sealed class PresetCaptureShortcutEditor : UserControl
     private readonly ComboBox intent = PresetChoice("ShortcutCaptureIntent", "撮影種別");
     private readonly ComboBox input = PresetChoice("ShortcutInputPreset", "入力プリセット");
     private readonly ComboBox output = PresetChoice("ShortcutOutputPreset", "出力プリセット");
-    private readonly Button duplicate, remove;
-    private readonly Label conflict = new() { Name = "ShortcutConflict", AutoSize = true, ForeColor = Color.DarkRed };
+    private readonly Button duplicate, remove, store;
+    private readonly GroupBox group;
+    private readonly Label conflict = new() { Name = "ShortcutConflict", AutoEllipsis = true, Dock = DockStyle.Fill, ForeColor = Color.DarkRed };
+    private readonly Label multiKey = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, ForeColor = SystemColors.GrayText };
     private PresetItem[] inputs = [], outputs = [];
     private string? defaultInput, defaultOutput;
     private bool loading;
     private bool adobePhotosDetected;
-    private int selected = -1;
+    private int[] selected = [];
+    private string? validationError;
     private string? initialInput, initialOutput;
 
     internal PresetCaptureShortcutEditor(PresetCaptureShortcut[] shortcuts, Action save)
@@ -40,7 +43,7 @@ internal sealed class PresetCaptureShortcutEditor : UserControl
         Controls.Add(layout);
         layout.Controls.Add(list, 0, 0);
 
-        var group = new GroupBox { Name = "SelectedShortcutAssignment", Text = "選択した割り当ての編集", Dock = DockStyle.Fill,
+        group = new GroupBox { Name = "SelectedShortcutAssignment", Text = "選択した割り当ての編集", Dock = DockStyle.Fill,
             AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(8, 6, 8, 8) };
         var fields = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 3, RowCount = 5, Margin = Padding.Empty };
         foreach (int width in new[] { 20, 40, 40 })
@@ -63,8 +66,10 @@ internal sealed class PresetCaptureShortcutEditor : UserControl
         }
         fields.Controls.Add(conflict, 1, 0);
         fields.SetColumnSpan(conflict, 2);
-        fields.Controls.Add(key, 0, 1);
-        fields.SetColumnSpan(key, 3);
+        var keyField = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty };
+        keyField.Controls.AddRange([key, multiKey]);
+        fields.Controls.Add(keyField, 0, 1);
+        fields.SetColumnSpan(keyField, 3);
         intent.Items.AddRange(["静止画", "録画"]);
         fields.Controls.Add(intent, 0, 3);
         fields.Controls.Add(input, 1, 3);
@@ -74,14 +79,15 @@ internal sealed class PresetCaptureShortcutEditor : UserControl
             () => AddDraft(new("", initialInput, initialOutput) { SelectRangeWithDefaultInput = true }));
         duplicate = SettingsEditorActions.CreateButton("複製", "DuplicatePresetCaptureShortcut", () =>
         {
-            if (selected >= 0) AddDraft(rows[selected] with { Key = "" });
+            if (selected.Length == 1) AddDraft(rows[selected[0]] with { Key = "" });
         });
-        var store = SettingsEditorActions.CreateButton("保存", "SavePresetCaptureShortcuts", save, ButtonRole.Primary);
+        store = SettingsEditorActions.CreateButton("保存", "SavePresetCaptureShortcuts", save, ButtonRole.Primary);
         remove = SettingsEditorActions.CreateButton("削除", "DeletePresetCaptureShortcut", () =>
         {
-            if (selected < 0) return;
-            rows.RemoveAt(selected);
-            RefreshRows(Math.Min(selected, rows.Count - 1));
+            if (selected.Length != 1) return;
+            int index = selected[0];
+            rows.RemoveAt(index);
+            RefreshRows(Math.Min(index, rows.Count - 1));
         }, ButtonRole.Danger);
         var buttons = SettingsEditorActions.CreateRow("ShortcutAssignmentActions", add, duplicate, store, remove);
         fields.Controls.Add(buttons, 0, 4);
@@ -89,12 +95,12 @@ internal sealed class PresetCaptureShortcutEditor : UserControl
 
         list.SelectionChanged += (_, _) =>
         {
-            if (!loading) SelectRow(list.SelectedRows.Count == 1 ? list.SelectedRows[0].Index : -1);
+            if (!loading) ReadSelection();
         };
         key.ValueChanged += (_, _) => UpdateRow();
         intent.SelectedIndexChanged += (_, _) => UpdateRow();
         input.SelectedIndexChanged += (_, _) => UpdateRow();
-        output.SelectedIndexChanged += (_, _) => UpdateRow();
+        output.SelectedIndexChanged += (_, _) => UpdateRow(changeOutput: true);
         RefreshRows(rows.Count > 0 ? 0 : -1);
     }
 
@@ -108,6 +114,13 @@ internal sealed class PresetCaptureShortcutEditor : UserControl
     internal event EventHandler? DraftChanged;
 
     internal PresetCaptureShortcut[] Rows => rows.ToArray();
+
+    internal void SetValidation(bool changed, string? error)
+    {
+        store.Enabled = changed;
+        validationError = error;
+        ShowConflict();
+    }
 
     internal void SetAdobePhotosDetected(bool detected)
     {
@@ -128,7 +141,7 @@ internal sealed class PresetCaptureShortcutEditor : UserControl
         outputs = outputPresets.Select(p => new PresetItem(p.Id, p.Name)).ToArray();
         defaultInput = inputPresets.FirstOrDefault(p => p.IsDefault)?.Id;
         defaultOutput = outputPresets.FirstOrDefault(p => p.IsDefault)?.Id;
-        RefreshRows(selected);
+        RefreshRows(selected.FirstOrDefault(-1), selected);
     }
 
     internal void OpenForPreset(string? inputId, string? outputId)
@@ -140,10 +153,10 @@ internal sealed class PresetCaptureShortcutEditor : UserControl
             index = rows.FindIndex(row => row.InputPresetId is null);
         if (index < 0 && outputId is not null && outputId == defaultOutput)
             index = rows.FindIndex(row => row.OutputPresetId is null);
-        RefreshRows(index >= 0 ? index : selected);
+        RefreshRows(index >= 0 ? index : selected.FirstOrDefault(-1));
     }
 
-    private void RefreshRows(int index)
+    private void RefreshRows(int index, int[]? selection = null)
     {
         loading = true;
         try
@@ -155,56 +168,87 @@ internal sealed class PresetCaptureShortcutEditor : UserControl
                 SetTooltips(list.Rows[rowIndex], row);
             }
             list.CurrentCell = index >= 0 ? list.Rows[index].Cells[0] : null;
-            if (index < 0) list.ClearSelection();
+            if (index < 0 || selection is not null) list.ClearSelection();
+            if (selection is not null)
+                foreach (int selectedIndex in selection) list.Rows[selectedIndex].Selected = true;
         }
         finally { loading = false; }
-        SelectRow(index);
+        ReadSelection();
         DraftChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    private void SelectRow(int index)
+    private void ReadSelection()
     {
-        selected = index;
+        selected = list.SelectedRows.Cast<DataGridViewRow>().Select(row => row.Index).Order().ToArray();
         loading = true;
         try
         {
-            var row = index >= 0 ? rows[index] : null;
-            duplicate.Enabled = remove.Enabled = key.Enabled = intent.Enabled = input.Enabled = output.Enabled = row is not null;
+            bool multiple = selected.Length > 1;
+            var row = selected.Length != 0 ? rows[selected[0]] : null;
+            group.Text = selected.Length == 0 ? "選択した割り当ての編集" : $"{selected.Length}件を選択中";
+            duplicate.Enabled = remove.Enabled = key.Enabled = intent.Enabled = input.Enabled = selected.Length == 1;
+            output.Enabled = row is not null;
+            key.Visible = !multiple;
+            multiKey.Visible = multiple;
+            if (multiple)
+                multiKey.Text = HasMixedValues(candidate => candidate.Key)
+                    ? "ショートカットキーは混在しています" : KeyDisplay.DraftBinding(row!.Key);
             key.Value = row?.Key ?? "";
             ShowConflict();
+            if (intent.Items.Count > 2) intent.Items.RemoveAt(2);
             intent.SelectedIndex = row is null ? -1 : (int)row.Intent;
-            SetChoices(input, inputs, row?.InputPresetId);
-            SetChoices(output, outputs, row?.OutputPresetId);
+            if (HasMixedValues(candidate => candidate.Intent)) intent.SelectedIndex = intent.Items.Add("混在");
+            SetChoices(input, inputs, row?.InputPresetId, HasMixedValues(candidate => candidate.InputPresetId));
+            SetChoices(output, outputs, row?.OutputPresetId, HasMixedValues(candidate => (candidate.OutputPresetId, candidate.LegacyMonitorOutput, candidate.LegacyInstantOutput)));
         }
         finally { loading = false; }
     }
 
-    private void UpdateRow()
+    private bool HasMixedValues<T>(Func<PresetCaptureShortcut, T> value) =>
+        selected.Select(index => value(rows[index])).Distinct().Skip(1).Any();
+
+    private void UpdateRow(bool changeOutput = false)
     {
-        if (loading || selected < 0) return;
-        ShowConflict();
-        var previous = rows[selected];
+        if (loading || selected.Length == 0 || ReferenceEquals(output.SelectedItem, PresetItem.Mixed)) return;
         string? outputId = (output.SelectedItem as PresetItem)?.Id;
-        string? inputId = (input.SelectedItem as PresetItem)?.Id;
-        var captureIntent = (CaptureIntent)intent.SelectedIndex;
-        var row = previous with
+        if (selected.Length > 1)
         {
-            Key = key.Value, InputPresetId = inputId, OutputPresetId = outputId, Intent = captureIntent,
-            LegacyMonitorOutput = previous.LegacyMonitorOutput && captureIntent == CaptureIntent.Screenshot &&
-                inputId == previous.InputPresetId && outputId is null,
-            LegacyInstantOutput = previous.LegacyInstantOutput && captureIntent == CaptureIntent.Screenshot && outputId is null
-                && (inputId is not null || !previous.SelectRangeWithDefaultInput)
-        };
-        rows[selected] = row;
-        var values = DisplayValues(row);
-        for (int column = 0; column < values.Length; column++) list.Rows[selected].Cells[column].Value = values[column];
-        SetTooltips(list.Rows[selected], row);
+            if (!changeOutput) return;
+            foreach (int index in selected)
+                UpdateDisplay(index, rows[index] with { OutputPresetId = outputId, LegacyMonitorOutput = false, LegacyInstantOutput = false });
+            output.Items.Remove(PresetItem.Mixed);
+        }
+        else
+        {
+            int index = selected[0];
+            var previous = rows[index];
+            string? inputId = (input.SelectedItem as PresetItem)?.Id;
+            var captureIntent = (CaptureIntent)intent.SelectedIndex;
+            UpdateDisplay(index, previous with
+            {
+                Key = key.Value, InputPresetId = inputId, OutputPresetId = outputId, Intent = captureIntent,
+                LegacyMonitorOutput = previous.LegacyMonitorOutput && captureIntent == CaptureIntent.Screenshot &&
+                    inputId == previous.InputPresetId && outputId is null,
+                LegacyInstantOutput = previous.LegacyInstantOutput && captureIntent == CaptureIntent.Screenshot && outputId is null
+                    && (inputId is not null || !previous.SelectRangeWithDefaultInput)
+            });
+        }
+        ShowConflict();
         DraftChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void UpdateDisplay(int index, PresetCaptureShortcut row)
+    {
+        rows[index] = row;
+        var values = DisplayValues(row);
+        for (int column = 0; column < values.Length; column++) list.Rows[index].Cells[column].Value = values[column];
+        SetTooltips(list.Rows[index], row);
     }
 
     private void ShowConflict()
     {
-        conflict.Text = adobePhotosDetected && key.Value == "Win+Shift+S" ? "競合しています" : "";
+        conflict.Text = validationError ?? (adobePhotosDetected && selected.Any(index => rows[index].Key == "Win+Shift+S") ? "競合しています" : "");
+        conflict.AccessibleDescription = conflict.Text;
     }
 
     private static void SetTooltips(DataGridViewRow displayRow, PresetCaptureShortcut row)
@@ -215,16 +259,16 @@ internal sealed class PresetCaptureShortcutEditor : UserControl
     }
 
     private object[] DisplayValues(PresetCaptureShortcut row) =>
-        [KeyDisplay.Binding(row.Key), row.IntentLabel,
+        [KeyDisplay.DraftBinding(row.Key), row.IntentLabel,
             row.InputPresetId is null ? "★既定を使う" : FindItem(inputs, row.InputPresetId).Name,
             row.LegacyMonitorOutput ? "従来の即時出力" : row.OutputPresetId is null ? "★既定を使う" : FindItem(outputs, row.OutputPresetId).Name];
 
-    private static void SetChoices(ComboBox combo, PresetItem[] choices, string? id)
+    private static void SetChoices(ComboBox combo, PresetItem[] choices, string? id, bool mixed)
     {
         combo.Items.Clear();
         combo.Items.Add(FindItem(choices, null));
         combo.Items.AddRange(choices);
-        PresetItem selectedItem = FindItem(choices, id);
+        PresetItem selectedItem = mixed ? PresetItem.Mixed : FindItem(choices, id);
         if (!combo.Items.Contains(selectedItem)) combo.Items.Add(selectedItem);
         combo.SelectedItem = selectedItem;
     }
@@ -239,6 +283,7 @@ internal sealed class PresetCaptureShortcutEditor : UserControl
 
     private sealed record PresetItem(string? Id, string Name)
     {
+        internal static readonly PresetItem Mixed = new(null, "混在");
         public override string ToString() => Name;
     }
 }

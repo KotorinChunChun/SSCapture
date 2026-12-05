@@ -5,7 +5,10 @@ namespace SSCapture.UI;
 internal sealed class CapturePresetEditor : UserControl
 {
     private readonly ListBox list;
-    private readonly TextBox presetName, directory, pattern, separator, whitePadding;
+    private readonly TextBox presetName, directory, pattern, separator;
+    private readonly PaddingWidthEditor whitePadding;
+    private readonly Button paddingColorButton;
+    private int? paddingColorArgb;
     private readonly CheckBox clipboard, file, external, pinned, settingsJson, openFolder;
     private readonly ComboBox imageApp, videoApp, metadataMode, color;
     private readonly NumericUpDown cropTop, cropBottom, cropLeft, cropRight;
@@ -96,35 +99,78 @@ internal sealed class CapturePresetEditor : UserControl
         Add(output, "出力先", outputs, 0);
         output.RowStyles[0].Height = 50;
         copyContent.Items.AddRange(["画像", "OCR（文字列）", "OCR（表）", "ファイルパス"]);
-        output.RowCount = 9;
-        output.RowStyles[7].SizeType = SizeType.Absolute;
-        output.RowStyles[7].Height = 38;
-        output.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         Add(output, "静止画のコピー内容", copyContent, 1);
-        output.Controls.Add(temporaryPathWarning, 1, 8);
+        output.Controls.Add(temporaryPathWarning, 1, 7);
         clipboard.CheckedChanged += (_, _) => UpdateCopyOptions();
         file.CheckedChanged += (_, _) => UpdateCopyOptions();
         copyContent.SelectedIndexChanged += (_, _) => UpdateCopyOptions();
         color = new ComboBox { Name = "ScreenshotColorDepth", DropDownStyle = ComboBoxStyle.DropDownList }; color.Items.AddRange(["原色を維持（減色なし）", "256色（8ビット）", "16色（4ビット）"]); Add(output, "静止画の減色", color, 2);
         imageApp = new ComboBox { Name = "PresetImageEditor", DropDownStyle = ComboBoxStyle.DropDownList }; Add(output, "画像の外部アプリ", imageApp, 3);
         videoApp = new ComboBox { Name = "PresetVideoEditor", DropDownStyle = ComboBoxStyle.DropDownList }; Add(output, "動画の外部アプリ", videoApp, 4);
-        var cropFields = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 2, Margin = Padding.Empty };
-        for (int i = 0; i < 4; i++) cropFields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25));
-        cropTop = AddCrop("上", nameof(WindowCrop.Top), 0);
-        cropBottom = AddCrop("下", nameof(WindowCrop.Bottom), 1);
-        cropLeft = AddCrop("左", nameof(WindowCrop.Left), 2);
-        cropRight = AddCrop("右", nameof(WindowCrop.Right), 3);
-        output.Controls.Add(new Label { Text = "選択したウィンドウの内側を切り抜く（px）", AutoSize = true, Anchor = AnchorStyles.Left }, 0, 5);
-        output.SetColumnSpan(output.Controls[output.Controls.Count - 1], 2);
-        output.Controls.Add(cropFields, 0, 6); output.SetColumnSpan(cropFields, 2);
-        output.RowStyles[6].Height = 62;
-        whitePadding = new TextBox { Name = "WhitePaddingPixels", MaxLength = 4, PlaceholderText = "空欄は0px（旧版で入力プリセットに設定した余白があればその値）" };
-        Add(output, "白い余白（px）", whitePadding, 7);
-        NumericUpDown AddCrop(string title, string edge, int column)
+        var cropFields = new TableLayoutPanel { Name = "WindowCropDiagramLayout", Dock = DockStyle.Fill,
+            ColumnCount = 3, RowCount = 3, Margin = Padding.Empty };
+        for (int i = 0; i < 3; i++)
         {
-            cropFields.Controls.Add(new Label { Text = title, Anchor = AnchorStyles.Left, AutoSize = true }, column, 0);
-            var input = new NumericUpDown { Name = "WindowCrop" + edge, AccessibleName = title, Maximum = int.MaxValue, Dock = DockStyle.Fill };
-            cropFields.Controls.Add(input, column, 1);
+            cropFields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / 3));
+            cropFields.RowStyles.Add(new RowStyle(SizeType.Percent, 100f / 3));
+        }
+        cropTop = AddCrop("上", nameof(WindowCrop.Top), 1, 0);
+        cropBottom = AddCrop("下", nameof(WindowCrop.Bottom), 1, 2);
+        cropLeft = AddCrop("左", nameof(WindowCrop.Left), 0, 1);
+        cropRight = AddCrop("右", nameof(WindowCrop.Right), 2, 1);
+        var diagram = new Panel { Name = "WindowCropDiagram", Dock = DockStyle.Fill, Margin = new Padding(4, 2, 4, 2) };
+        diagram.Paint += (_, e) =>
+        {
+            int width = Math.Min(diagram.Width - 2, diagram.Height * 3);
+            if (width < 2 || diagram.Height < 4) return;
+            int x = (diagram.Width - width) / 2;
+            e.Graphics.DrawRectangle(SystemPens.ControlDarkDark, x, 1, width, diagram.Height - 3);
+            e.Graphics.DrawLine(SystemPens.ControlDarkDark, x, diagram.Height / 4, x + width, diagram.Height / 4);
+        };
+        cropFields.Controls.Add(diagram, 1, 1);
+        Add(output, "内側を切り抜く", cropFields, 5);
+        output.RowStyles[5].Height = 108;
+        var padding = new TableLayoutPanel { Name = "PaddingFields", Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1 };
+        padding.ColumnStyles.Add(new(SizeType.Percent, 50));
+        padding.ColumnStyles.Add(new(SizeType.Absolute, 8));
+        padding.ColumnStyles.Add(new(SizeType.Percent, 50));
+        padding.SizeChanged += (_, _) =>
+        {
+            int gap = padding.LogicalToDeviceUnits(8);
+            padding.ColumnStyles[1].Width = gap + (padding.ClientSize.Width - gap) % 2;
+        };
+        whitePadding = new PaddingWidthEditor { Name = "WhitePaddingPixels", AccessibleName = "外側の余白幅（px）",
+            Maximum = ScreenshotPadding.MaximumPixels, Dock = DockStyle.Fill, Margin = Padding.Empty };
+        paddingColorButton = new Button { Name = "PaddingColor", Dock = DockStyle.Fill, FlatStyle = FlatStyle.Flat,
+            UseVisualStyleBackColor = false, Margin = Padding.Empty, CausesValidation = false };
+        paddingColorButton.Click += (_, _) =>
+        {
+            using var palette = new PaddingColorPalette(ScreenshotPadding.ResolveColor(paddingColorArgb));
+            if (palette.ShowDialog(this) != DialogResult.OK) return;
+            SetPaddingColor(palette.SelectedColor);
+            if (autoSave is not null) StoreCurrent();
+        };
+        padding.Controls.Add(whitePadding, 0, 0);
+        padding.Controls.Add(paddingColorButton, 2, 0);
+        Add(output, "外側に余白を追加", padding, 6);
+        NumericUpDown AddCrop(string title, string edge, int column, int row)
+        {
+            bool centered = column == 1;
+            var field = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = centered ? 3 : 2, RowCount = 1, Margin = Padding.Empty };
+            field.ColumnStyles.Add(new(SizeType.AutoSize));
+            field.ColumnStyles.Add(new(SizeType.Percent, 100));
+            var label = new Label { Text = $"{title}（px）", Anchor = AnchorStyles.Left, AutoSize = true, Margin = Padding.Empty };
+            field.Controls.Add(label, 0, 0);
+            if (centered)
+            {
+                var balance = new ColumnStyle(SizeType.Absolute, label.PreferredWidth);
+                field.ColumnStyles.Add(balance);
+                label.SizeChanged += (_, _) => balance.Width = label.Width;
+            }
+            var input = new NumericUpDown { Name = "WindowCrop" + edge, AccessibleName = $"{title}の切り抜き（px）", Maximum = int.MaxValue,
+                Anchor = AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(2, 0, centered ? 2 : 4, 0) };
+            field.Controls.Add(input, 1, 0);
+            cropFields.Controls.Add(field, column, row);
             return input;
         }
         directory = new TextBox { Name = "SaveDirectory" }; Add(naming, "保存フォルダ", directory, 0);
@@ -159,7 +205,7 @@ internal sealed class CapturePresetEditor : UserControl
         Choice("新規", "NewCapturePreset", () =>
         {
             var preset = CapturePreset.FromSettings(UniqueName("出力プリセット"), CurrentSettings());
-            Fill(preset with { WhitePaddingPixels = 0, Destination = preset.Destination & ~OutputDestination.SettingsJson });
+            Fill(preset with { WhitePaddingPixels = 0, PaddingColorArgb = null, Destination = preset.Destination & ~OutputDestination.SettingsJson });
         });
         Choice("直前の出力設定", "PreviousCapturePreset", () =>
         {
@@ -179,7 +225,7 @@ internal sealed class CapturePresetEditor : UserControl
             if (preset.IsDefault) { ShowError("別のプリセットを既定にしてから削除してください。"); return; }
             ApplyCandidates(Presets.Where(candidate => candidate.Id != preset.Id).ToArray(), null);
         }, ButtonRole.Danger);
-        var buttons = SettingsEditorActions.CreateRow("OutputPresetActions", add, duplicate, store, delete);
+        var buttons = SettingsEditorActions.CreatePresetRow("OutputPresetActions", list, add, duplicate, store, delete);
         root.Controls.Add(buttons, 0, 1);
         root.SetColumnSpan(buttons, 2);
         SettingsEditorActions.AddDefaultButton(listColumn, "DefaultCapturePreset", () =>
@@ -262,6 +308,7 @@ internal sealed class CapturePresetEditor : UserControl
         {
         RefreshApps(imageApp, CurrentSettings().ImageEditors, p.ImageEditorId); RefreshApps(videoApp, CurrentSettings().VideoEditors, p.VideoEditorId);
         whitePadding.Text = p.WhitePaddingPixels?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "";
+        SetPaddingColor(ScreenshotPadding.ResolveColor(p.PaddingColorArgb));
         copyContent.SelectedIndex = (int)p.ClipboardContent;
         cropTop.Value = p.WindowCrop.Top; cropBottom.Value = p.WindowCrop.Bottom;
         cropLeft.Value = p.WindowCrop.Left; cropRight.Value = p.WindowCrop.Right;
@@ -283,7 +330,7 @@ internal sealed class CapturePresetEditor : UserControl
         SaveDirectory = Environment.ExpandEnvironmentVariables(directory.Text.Trim().Trim('"')), FileNamePattern = pattern.Text, ColorDepth = (ScreenshotColorDepth)color.SelectedIndex, OpenFolderAfterSave = openFolder.Checked, OcrSeparator = separator.Text,
         ImageEditorId = (imageApp.SelectedItem as ExternalApplication)?.Id, VideoEditorId = (videoApp.SelectedItem as ExternalApplication)?.Id, MetadataMode = (CaptureMetadataMode)metadataMode.SelectedIndex,
         ClipboardContent = (StillClipboardContent)copyContent.SelectedIndex,
-        WhitePaddingPixels = ReadPadding(), PaddingPixels = editing?.PaddingPixels ?? 0,
+        WhitePaddingPixels = ReadPadding(), PaddingPixels = editing?.PaddingPixels ?? 0, PaddingColorArgb = paddingColorArgb,
         WindowCrop = new((int)cropTop.Value, (int)cropBottom.Value, (int)cropLeft.Value, (int)cropRight.Value),
         Destination = (clipboard.Checked ? OutputDestination.Clipboard : 0) | (file.Checked ? OutputDestination.File : 0) | (external.Checked ? OutputDestination.ExternalApp : 0) |
             (pinned.Checked ? OutputDestination.Pinned : 0) | (settingsJson.Checked ? OutputDestination.SettingsJson : 0)
@@ -293,7 +340,28 @@ internal sealed class CapturePresetEditor : UserControl
         if (string.IsNullOrWhiteSpace(whitePadding.Text)) return null;
         if (int.TryParse(whitePadding.Text, out int pixels) && pixels is >= 0 and <= ScreenshotPadding.MaximumPixels)
             return pixels;
-        throw new ArgumentException("白い余白は0～4096pxで指定してください。");
+        throw new ArgumentException("外側の余白は0～4096pxで指定してください。");
+    }
+    internal void SetPaddingColor(Color value)
+    {
+        paddingColorArgb = value.ToArgb() == Color.White.ToArgb() ? null : value.ToArgb();
+        paddingColorButton.Text = "色 " + PaddingColorPalette.Hex(value);
+        paddingColorButton.BackColor = value;
+        paddingColorButton.ForeColor = PaddingColorPalette.TextColor(value);
+    }
+
+    private sealed class PaddingWidthEditor : NumericUpDown
+    {
+        // 空欄は旧入力プリセットから幅を引き継ぐため、0と区別する。
+        protected override void ValidateEditText() { }
+        public override void UpButton() => Step(1);
+        public override void DownButton() => Step(-1);
+
+        private void Step(int delta)
+        {
+            int current = int.TryParse(Text, out int width) ? Math.Clamp(width, 0, ScreenshotPadding.MaximumPixels) : 0;
+            Text = Math.Clamp(current + delta, 0, ScreenshotPadding.MaximumPixels).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
     }
     internal void StoreCurrent()
     {

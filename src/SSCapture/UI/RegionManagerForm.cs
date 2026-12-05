@@ -353,7 +353,7 @@ internal sealed class RegionManagerForm : BrandedForm
             }));
             saveSelected.Text = "保存";
             delete.Text = "削除";
-            var buttons = SettingsEditorActions.CreateRow("InputPresetActions", add, duplicate, saveSelected, delete);
+            var buttons = SettingsEditorActions.CreatePresetRow("InputPresetActions", list, add, duplicate, saveSelected, delete);
             body.Controls.Add(buttons, 0, 1);
             body.SetColumnSpan(buttons, 2);
 

@@ -20,8 +20,10 @@ internal static class ScreenshotPadding
         return new Size((int)width, (int)height);
     }
 
-    // 元画像は変更せず、選択範囲の外側だけに不透明な白を追加する。
-    internal static Bitmap Apply(Bitmap source, int pixels)
+    internal static Color ResolveColor(int? argb) => argb is int value ? Color.FromArgb(value) : Color.White;
+
+    // 元画像は変更せず、選択範囲の外側だけを指定色で塗りつぶす。
+    internal static Bitmap Apply(Bitmap source, int pixels, Color? color = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         Size size = OutputSize(source.Size, pixels);
@@ -29,7 +31,7 @@ internal static class ScreenshotPadding
         var result = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppArgb);
         try
         {
-            using (var graphics = Graphics.FromImage(result)) graphics.Clear(Color.White);
+            using (var graphics = Graphics.FromImage(result)) graphics.Clear(color ?? Color.White);
             // GDI+の描画による半透明画素の丸めを避け、内部の画素をそのまま複写する。
             var input = source.LockBits(new Rectangle(Point.Empty, source.Size), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
             try
