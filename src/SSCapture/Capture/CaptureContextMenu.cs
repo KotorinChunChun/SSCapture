@@ -25,7 +25,7 @@ internal sealed class CaptureContextMenu : ContextMenuStrip
     private OutputDestination currentDestination;
     private bool dispatchingCommand;
     private CaptureMode currentMode;
-    private ToolStripMenuItem? selectionMethod, selectDrag, selectTwoClicks, magnifier, sharePresentation;
+    private ToolStripMenuItem? selectionMethod, selectDrag, selectTwoClicks, selectTwoClicksAdjust, magnifier, sharePresentation;
     private ToolStripMenuItem? windowCrop, presetCrop, noCrop;
 
     internal event Action? CommandInvoking;
@@ -225,19 +225,22 @@ internal sealed class CaptureContextMenu : ContextMenuStrip
         if (windowCrop is not null) windowCrop.Available = mode is CaptureMode.Rectangle or CaptureMode.Window;
     }
 
-    internal void AddRectangleSelectionMethods(Action selectByDrag, Action selectByTwoClicks)
+    internal void AddRectangleSelectionMethods(Action selectByDrag, Action selectByTwoClicks, Action selectByTwoClicksAdjust)
     {
         selectionMethod = Menu("選択方法", "RectangleSelectionMethod", Command("CaptureRangeGroup").DropDownItems);
         selectionMethod.Available = currentMode is CaptureMode.Rectangle or CaptureMode.Scroll;
         selectDrag = Item("ドラッグ", "SelectionMethodDrag", selectByDrag, selectionMethod.DropDownItems);
         selectTwoClicks = Item("2点クリック", "SelectionMethodTwoClicks", selectByTwoClicks, selectionMethod.DropDownItems);
-        SetRectangleSelectionMethod(false);
+        selectTwoClicksAdjust = Item("2点クリック（確定前に調整）", "SelectionMethodTwoClicksAdjust",
+            selectByTwoClicksAdjust, selectionMethod.DropDownItems);
+        SetRectangleSelectionMethod(CaptureSelectionMethod.Drag);
     }
 
-    internal void SetRectangleSelectionMethod(bool twoClicks)
+    internal void SetRectangleSelectionMethod(CaptureSelectionMethod method)
     {
-        if (selectDrag is not null) selectDrag.Checked = !twoClicks;
-        if (selectTwoClicks is not null) selectTwoClicks.Checked = twoClicks;
+        if (selectDrag is not null) selectDrag.Checked = method == CaptureSelectionMethod.Drag;
+        if (selectTwoClicks is not null) selectTwoClicks.Checked = method == CaptureSelectionMethod.TwoClicks;
+        if (selectTwoClicksAdjust is not null) selectTwoClicksAdjust.Checked = method == CaptureSelectionMethod.TwoClicksAdjust;
     }
 
     internal void AddPresentationOptions(bool showMagnifier, Action<bool> changeMagnifier,

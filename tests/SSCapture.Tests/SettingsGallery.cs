@@ -34,7 +34,8 @@ internal static partial class Program
             new DisplayLayout("sample-display-" + (index + 1), display.MonitorName!, display.Bounds, 96, 96))];
         ActiveCaptureMonitor[] monitors = [.. displays.Select((display, index) =>
             new ActiveCaptureMonitor(index + 1, display.DeviceName, display.MonitorName!, display.Bounds, display.IsPrimary))];
-        using var form = new SettingsForm(SampleSettings(monitors), _ => null, _ => { },
+        var sample = SampleSettings(monitors);
+        using var form = new SettingsForm(sample, _ => null, _ => { },
             () => [new MicrophoneInfo("sample-microphone", "マイク（例）")],
             now: () => new DateTimeOffset(2026, 11, 22, 12, 0, 0, TimeSpan.FromHours(9)),
             listDisplays: () => displays, regionDisplays: () => layouts, startupRegistration: new FakeStartup(),
@@ -49,6 +50,12 @@ internal static partial class Program
             try
             {
                 await CaptureSettingsPagesAsync(form, output);
+                using (var comparison = new PresetComparisonForm(sample, input: false))
+                {
+                    comparison.Show(form);
+                    await RenderAsync(comparison);
+                    SaveFormImage(comparison, Path.Combine(output, "04-preset-comparison.png"));
+                }
                 using var conflictTools = new AdobePhotosForm(new AdobeExpressPhotos(new AdobePhotosTestWindows()));
                 conflictTools.Show(form);
                 await RenderAsync(conflictTools);

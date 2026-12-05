@@ -40,6 +40,7 @@ internal sealed partial class SessionController
 
     private string TwoPointHint()
     {
+        if (ReviewingRectangle) return "枠内をドラッグ：移動　辺・角をドラッグ：寸法変更\nEnterで確定　Escで選び直し";
         string step = waitingForSecondPoint ? "終点をクリック" : "始点をクリック";
         string hint = ModifierHint is null ? step : $"{ModifierHint}\n{step}";
         return $"{hint}　{SelectionGuideText.CancelHint(waitingForSecondPoint ? OutputSettings.CaptureMouse : null)}";

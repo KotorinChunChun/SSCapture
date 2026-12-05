@@ -30,6 +30,26 @@ internal static partial class Program
                 for (int x = 0; x < image.Width; x++)
                     Equal(expected.GetPixel(x, y), image.GetPixel(x, y));
         });
+        Run("スクロール合成のプレビューと1回の取り消しは採用した画素を維持する", () =>
+        {
+            var stitch = new ScrollFrameStitcher(new(24, 20), 0);
+            using var first = ScrollRows(24, 20, 0);
+            using var second = ScrollRows(24, 20, 6);
+            using var third = ScrollRows(24, 20, 14);
+            Equal(ScrollFrameResult.First, stitch.Add(first));
+            Equal(ScrollFrameResult.Appended, stitch.Add(second));
+            Equal(ScrollFrameResult.Appended, stitch.Add(third));
+            Check(stitch.UndoLast() && !stitch.UndoLast(), "取り消しが直近1回に限定されていない");
+            Equal(26, stitch.Height);
+            Equal(ScrollFrameResult.Returning, stitch.Add(third));
+            using var preview = stitch.BuildPreview(new(12, 13));
+            Equal(new Size(12, 13), preview.Size);
+            using var expected = ScrollRows(24, 26, 0);
+            Equal(expected.GetPixel(0, 20), preview.GetPixel(0, 10));
+            Equal(ScrollFrameResult.Resumed, stitch.Add(second));
+            Equal(ScrollFrameResult.Appended, stitch.Add(third));
+            Equal(34, stitch.Height);
+        });
         Run("規則的な反復で合う位置が複数ある場合は継ぎ足さない", () =>
         {
             var stitch = new ScrollFrameStitcher(new(16, 25), 0);

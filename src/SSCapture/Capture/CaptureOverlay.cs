@@ -442,6 +442,17 @@ internal sealed class CaptureOverlay : Form
             border.DashStyle = DashStyle.Dash;
         }
         graphics.DrawRectangle(border, selection);
+        if (session.ReviewingRectangle)
+        {
+            foreach (int x in new[] { selection.Left, selection.Left + selection.Width / 2, selection.Right })
+                foreach (int y in new[] { selection.Top, selection.Top + selection.Height / 2, selection.Bottom })
+                {
+                    if (x != selection.Left && x != selection.Right && y != selection.Top && y != selection.Bottom) continue;
+                    var handle = new Rectangle(x - 3, y - 3, 6, 6);
+                    graphics.FillRectangle(Brushes.White, handle);
+                    graphics.DrawRectangle(Pens.Red, handle);
+                }
+        }
     }
 
     private static void DrawReferenceFrame(Graphics graphics, Pen pen, Rectangle basis, Rectangle selection)

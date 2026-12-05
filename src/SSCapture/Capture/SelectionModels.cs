@@ -1,6 +1,6 @@
 namespace SSCapture.Capture;
 
-internal enum CaptureSelectionMethod { Drag, TwoClicks }
+internal enum CaptureSelectionMethod { Drag, TwoClicks, TwoClicksAdjust }
 internal enum CaptureStartDelay { None = 0, ThreeSeconds = 3, FiveSeconds = 5, TenSeconds = 10 }
 
 internal sealed record CaptureRestartState(bool UseFixedCoordinates, bool ExclusiveWindow,

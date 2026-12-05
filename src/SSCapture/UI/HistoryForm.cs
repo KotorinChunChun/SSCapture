@@ -14,6 +14,7 @@ internal sealed class HistoryForm : BrandedForm
     private readonly ContextMenuStrip ocrMenu = new() { Name = "HistoryOcrMenu" };
     private readonly CancellationTokenSource formLifetime = new();
     private readonly Button? ocrButton;
+    private readonly Button? registerPresetButton;
     private readonly ToolTip tips = new();
     private readonly Func<Guid, Control, CancellationToken, Task<string>>? drag;
     private bool operating, refreshing, disposedResources;
@@ -25,7 +26,8 @@ internal sealed class HistoryForm : BrandedForm
     public HistoryForm(CaptureHistory history, Func<Guid, Task<string>> copy,
         Func<IReadOnlyList<ExternalApplication>> applications, Func<Guid, string, Task<string>> editWithApplication,
         Func<Guid, Control, CancellationToken, Task<string>>? drag = null,
-        Func<Guid, bool, CancellationToken, Task<string>>? copyOcr = null)
+        Func<Guid, bool, CancellationToken, Task<string>>? copyOcr = null,
+        Func<Guid, Task<string>>? registerPreset = null)
         : base("撮影履歴")
     {
         this.history = history;
@@ -75,7 +77,19 @@ internal sealed class HistoryForm : BrandedForm
         preview.Controls.Add(details, 0, 1);
         status = new Label { Name = "HistoryStatus", Dock = DockStyle.Fill, AutoEllipsis = true,
             Padding = new Padding(0, 6, 0, 0) };
-        root.Controls.Add(status, 0, 1);
+        var statusRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Margin = Padding.Empty };
+        statusRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        statusRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        statusRow.Controls.Add(status, 0, 0);
+        root.Controls.Add(statusRow, 0, 1);
+        if (registerPreset is not null)
+        {
+            registerPresetButton = Button("入力プリセットに登録", "RegisterHistoryPreset", 188, ButtonRole.Secondary);
+            registerPresetButton.AccessibleDescription = "撮影時の座標を固定位置とサイズとして登録します。";
+            tips.SetToolTip(registerPresetButton, registerPresetButton.AccessibleDescription);
+            registerPresetButton.Click += async (_, _) => await SendAsync(registerPreset);
+            statusRow.Controls.Add(registerPresetButton, 1, 0);
+        }
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft,
             WrapContents = false, Margin = Padding.Empty };
         var close = Button("閉じる", "CloseHistory", 100, ButtonRole.Neutral);
@@ -313,6 +327,8 @@ internal sealed class HistoryForm : BrandedForm
         bool selected = SelectedImage is not null && picture.Image is not null;
         copyButton.Enabled = editButton.Enabled = !operating && selected;
         if (ocrButton is not null) ocrButton.Enabled = !operating && selected;
+        if (registerPresetButton is not null)
+            registerPresetButton.Enabled = !operating && selected && SelectedImage?.Entry.CaptureBounds is { Width: > 0, Height: > 0 };
         removeButton.Enabled = !operating && list.SelectedItems.Count > 0;
         clearButton.Enabled = !operating && list.Items.Count > 0;
         bool canDrag = !operating && selected && drag is not null;

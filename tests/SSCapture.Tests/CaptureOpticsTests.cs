@@ -553,6 +553,7 @@ internal static partial class Program
                     foreach (var (pixel, color) in corners) snapshot.Image.SetPixel(pixel.X, pixel.Y, color);
                     SetOpticsField(session, "pressedButton", MouseButtons.Left);
                     session.MouseUp(MouseButtons.Left, session.Pointer, Keys.None);
+                    if (method == CaptureSelectionMethod.TwoClicksAdjust) session.HandleCommandKey(Keys.Enter);
                     Check(session.Completion.IsCompletedSuccessfully, "矩形選択を確定できない");
                     using var outcome = session.Completion.Result;
                     Equal<Point?>(null, outcome.Selection!.WindowHitPoint);
@@ -723,7 +724,7 @@ internal static partial class Program
                         Equal(Color.Black.ToArgb(), image.GetPixel(0, 24).ToArgb());
                     }
                     session.MouseDown(a, MouseButtons.Left, start);
-                    if (method == CaptureSelectionMethod.TwoClicks) session.MouseUp(MouseButtons.Left, start);
+                    if (method != CaptureSelectionMethod.Drag) session.MouseUp(MouseButtons.Left, start);
                     Point end = new(24, 30);
                     session.MoveTo(end);
                     Check(a.InvalidateChanges() && b.InvalidateChanges(), "両方のモニターを更新しない");
@@ -737,8 +738,9 @@ internal static partial class Program
                         Equal(Color.Red.ToArgb(), image.GetPixel(12, 50).ToArgb());
                         Equal(Color.White.ToArgb(), image.GetPixel(60, 50).ToArgb());
                     }
-                    if (method == CaptureSelectionMethod.TwoClicks) session.MouseDown(b, MouseButtons.Left, end);
+                    if (method != CaptureSelectionMethod.Drag) session.MouseDown(b, MouseButtons.Left, end);
                     session.MouseUp(MouseButtons.Left, end);
+                    if (method == CaptureSelectionMethod.TwoClicksAdjust) session.HandleCommandKey(Keys.Enter);
                     using var outcome = session.Completion.GetAwaiter().GetResult();
                     for (int y = 0; y < outcome.Image!.Height; y++)
                         for (int x = 0; x < outcome.Image.Width; x++)

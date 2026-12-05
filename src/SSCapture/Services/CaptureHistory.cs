@@ -1,6 +1,14 @@
 namespace SSCapture.Services;
 
-internal sealed record HistoryEntry(Guid Id, DateTimeOffset CapturedAt, Size Size, string? SavedPath, Rectangle? CaptureBounds = null);
+internal sealed record HistoryEntry(Guid Id, DateTimeOffset CapturedAt, Size Size, string? SavedPath, Rectangle? CaptureBounds = null)
+{
+    internal SavedRegion CreateInputPreset(IReadOnlyList<DisplayLayout> displays, IEnumerable<SavedRegion> presets)
+    {
+        if (CaptureBounds is not Rectangle bounds) throw new InvalidOperationException("この履歴には撮影座標がありません。");
+        string name = PresetSettings.UniqueName($"履歴 {CapturedAt.ToLocalTime():yyyy-MM-dd HH-mm-ss}", presets.Select(p => p.Name));
+        return RegionCoordinates.FromBounds(name, bounds, displays) with { ProfileVersion = 2 };
+    }
+}
 
 // 保存済みの撮影ファイルは参照として保持する。履歴が管理するのは独自の画像コピーのみ。
 internal sealed class CaptureHistory(int capacity = 20, long byteLimit = 256L * 1024 * 1024,

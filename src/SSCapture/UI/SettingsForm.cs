@@ -247,7 +247,8 @@ internal sealed partial class SettingsForm : BrandedForm
             Text = "通知本文はクリックを透過し、ボタンと小画像だけ操作できます。保存成功時はフォルダを開けます。\n編集アプリは個別指定、または撮影時の出力プリセットを使います。\n画面共有への映り込みを抑えますが、共有アプリによっては除外できません。\n効果音はPC音声の録音・共有に含まれる場合があります。" };
         notifications.Controls.Add(notificationInfo, 0, 6); notifications.SetColumnSpan(notificationInfo, 2); notifications.SetRowSpan(notificationInfo, 2);
         var presetPage = new TabPage("出力プリセット") { BackColor = BackColor, Padding = new Padding(8) };
-        presetEditor = new CapturePresetEditor(settings, () => committed with { ImageEditors = imageApps.Applications, VideoEditors = videoApps.Applications }, id => ShowPresetShortcuts(outputId: id));
+        presetEditor = new CapturePresetEditor(settings, () => committed with { ImageEditors = imageApps.Applications, VideoEditors = videoApps.Applications },
+            id => ShowPresetShortcuts(outputId: id), () => ComparePresets(input: false));
         presetEditor.PreviousOutput = lastOutputSettings;
         imageApps.SelectedChanged += id => SetDefaultApplication(true, id);
         videoApps.SelectedChanged += id => SetDefaultApplication(false, id);
@@ -273,7 +274,8 @@ internal sealed partial class SettingsForm : BrandedForm
         inputPresetEditor = new RegionManagerForm(settings.SavedRegions, lastRegion,
             size => PickInputRegion(size, settings.FixedCaptureAnchor), CommitInputs, regionDisplays,
             selectAnchoredRegion: PickInputRegion, embedded: true, profileSettings: settings,
-            openPresetShortcuts: id => ShowPresetShortcuts(inputId: id), monitorDisplays: this.listMonitors);
+            openPresetShortcuts: id => ShowPresetShortcuts(inputId: id), monitorDisplays: this.listMonitors,
+            comparePresets: () => ComparePresets(input: true));
         inputPresetPage.Controls.Add(inputPresetEditor); tabs.TabPages.Add(inputPresetPage); inputPresetEditor.Show();
         inputPresetEditor.AttachRecordingSettings(systemAudio, micAudio, microphone);
         workShortcutPage.VisibleChanged += (_, _) =>
@@ -552,6 +554,23 @@ internal sealed partial class SettingsForm : BrandedForm
         foreach (var removed in committed.SavedRegions.Where(old => regions.All(p => p.Id != old.Id)))
             if (PresetRemovalError(removed.Id, input: true) is { } error) return error;
         return CommitEditorSettings(committed with { SavedRegions = regions });
+    }
+
+    internal string? RegisterHistoryPreset(SavedRegion preset)
+    {
+        var error = CommitInputs([.. committed.SavedRegions, preset]);
+        if (error is null)
+        {
+            inputPresetEditor.AppendSavedRegion(preset);
+            RefreshPresetShortcutChoices();
+        }
+        return error;
+    }
+
+    private void ComparePresets(bool input)
+    {
+        using var comparison = new PresetComparisonForm(committed, input);
+        comparison.ShowDialog(this);
     }
 
     private string? CommitOutputs(CapturePreset[] presets)

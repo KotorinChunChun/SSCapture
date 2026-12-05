@@ -13,7 +13,9 @@ internal static class SelectionGuideText
         string esc = KeyDisplay.Key(Keys.Escape);
         var lines = new List<string>();
         bool rectangle = mode is CaptureMode.Rectangle or CaptureMode.Scroll;
-        bool twoPoints = rectangle && selectionMethod == CaptureSelectionMethod.TwoClicks;
+        bool twoPoints = rectangle && selectionMethod != CaptureSelectionMethod.Drag;
+        if (rectangle && selectionMethod == CaptureSelectionMethod.TwoClicksAdjust)
+            lines.Add("2点を選択 → 枠の移動・寸法変更 → Enterで確定");
         MouseButtons[] buttons = [MouseButtons.Left, MouseButtons.Right, MouseButtons.Middle];
         string select = string.Join(" / ", buttons.Where(button => mouse.Before(button) == CaptureClickAction.Select).Select(CaptureMouseMap.Label));
         if (mode == CaptureMode.FixedRegion && fixedSize is Size size)
@@ -58,7 +60,8 @@ internal static class SelectionGuideText
                     case CaptureClickAction.ToggleMagnifier: clicks.Add($"{label}　{CaptureMouseMap.MagnifierLabel}"); break;
                 }
             }
-            clicks.Add($"{esc}　撮影終了");
+            clicks.Add(selectionMethod == CaptureSelectionMethod.TwoClicksAdjust && rectangle
+                ? $"{esc}　枠を選び直す／撮影終了" : $"{esc}　撮影終了");
         }
         else
         {

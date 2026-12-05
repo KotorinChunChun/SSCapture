@@ -230,7 +230,7 @@ internal sealed partial class SessionController
     internal Rectangle TargetDragBounds => controlDrag?.TrailBounds ?? (HasWindowDrag ? targetDrag!.TrailBounds : Rectangle.Empty);
     internal IReadOnlyList<Rectangle> TargetDragHighlights => DimCaptureBackground && HasWindowDrag && !HasControlDrag ? targetDrag!.BrightWindows : [];
     internal bool PointerLabelsSuppressed => menuOpen || menuTransition;
-    internal Point Pointer => gesture.RawCurrent;
+    internal Point Pointer => review?.Pointer ?? gesture.RawCurrent;
     internal bool HighlightWindow => Mode == CaptureMode.Window;
     private bool UsesWindowSource => HighlightWindow && exclusiveWindow;
     private bool clientAreaOnly;
@@ -255,9 +255,9 @@ internal sealed partial class SessionController
     internal CaptureAspectRatio AspectRatio { get; private set; }
     internal DesktopSnapshot Snapshot { get; private set; }
     internal Task<CaptureOutcome> Completion => completion.Task;
-    internal bool Dragging => gesture.IsPressed || HasControlDrag;
+    internal bool Dragging => gesture.IsPressed || HasControlDrag || review?.Editing == true;
     internal Point Current => gesture.Current;
-    internal Rectangle Selection => gesture.Selection;
+    internal Rectangle Selection => review?.Bounds ?? gesture.Selection;
     internal List<Point> Points => gesture.Points;
     internal OutputDestination Destination { get; private set; }
     internal IReadOnlyList<Rectangle> SelectionMonitors { get; private set; }
@@ -360,7 +360,8 @@ internal sealed partial class SessionController
             allowScroll: options.AllowScroll,
             restartAfterDelay: options.AllowStartDelay ? RestartAfterDelay : null);
         menu.AddRectangleSelectionMethods(
-            () => ChangeSelectionMethod(CaptureSelectionMethod.Drag), () => ChangeSelectionMethod(CaptureSelectionMethod.TwoClicks));
+            () => ChangeSelectionMethod(CaptureSelectionMethod.Drag), () => ChangeSelectionMethod(CaptureSelectionMethod.TwoClicks),
+            () => ChangeSelectionMethod(CaptureSelectionMethod.TwoClicksAdjust));
         menu.AddPresentationOptions(OutputSettings.ShowMagnifier, ChangeMagnifierVisibility,
             OutputSettings.ShareCapturePresentation, ChangeSharePresentation);
         if (IsScreenshot && findWindow is not null)
@@ -429,7 +430,7 @@ internal sealed partial class SessionController
         SelectionMenu.SetWindowSource(Mode, exclusiveWindow);
         SelectionMenu.UpdateEditing(OutputSettings, activeFixedSize, activeAnchor, selectionBounds is not null);
         SelectionMenu.SetPresetStatus(selectedInput.Name, selectedOutput.Name, InputPresetModified, OutputPresetModified, selectedInput.Id, selectedOutput.Id);
-        SelectionMenu.SetRectangleSelectionMethod(OutputSettings.SelectionMethod == CaptureSelectionMethod.TwoClicks);
+        SelectionMenu.SetRectangleSelectionMethod(OutputSettings.SelectionMethod);
         SelectionMenu.SetPresentationOptions(OutputSettings.ShowMagnifier, OutputSettings.ShareCapturePresentation);
         SelectionMenu.SetWindowCrop(OutputSettings.WindowCrop, selectedOutput.WindowCrop);
         SelectionMenu.SetWindowArea(Mode, clientAreaOnly);
@@ -910,6 +911,12 @@ internal sealed partial class SessionController
         CaptureKeyAction rectangleAction = CaptureKeyAction.None)
     {
         if (completed || refreshing || menuOpen || menuTransition) return;
+        if (review is { } frame)
+        {
+            frame.Move(physicalPosition, ReviewLimit);
+            RefreshOverlays();
+            return;
+        }
         if (!FreeDesktopDrag && selectionBounds is Rectangle bounds)
             physicalPosition = new Point(Math.Clamp(physicalPosition.X, bounds.Left, bounds.Right - 1),
                 Math.Clamp(physicalPosition.Y, bounds.Top, bounds.Bottom - 1));
@@ -1016,6 +1023,7 @@ internal sealed partial class SessionController
     internal void ApplyPointerInput(Point pointer, CaptureModifiers modifiers, bool windowsTap = false, bool forceMove = false)
     {
         if (confirmingControl) return;
+        if (review is not null) { MoveTo(pointer); return; }
         if (pointer != lastPointerPosition || modifiers != activeModifiers) frozenSelectionError = null;
         windowsKey?.ObservePointer(pointer);
         bool dragging = Dragging;
@@ -1117,12 +1125,13 @@ internal sealed partial class SessionController
         if ((keyData & Keys.KeyCode) == Keys.Escape)
         {
             if (repeated || suppressedButtons != MouseButtons.None) return true;
-            if (HasPointerPress || gesture.IsPressed || SelectingControl) AbortSelection();
+            if (HasPointerPress || gesture.IsPressed || SelectingControl || ReviewingRectangle) AbortSelection();
             else FinishCommand(false, escapedBeforeSelectionInput: !hasSelectionInput && !menuOpen && !menuTransition);
             return true;
         }
         if (completed || menuOpen || menuTransition) return false;
         if (confirmingControl) return true;
+        if (ReviewingRectangle) return ReviewKey(keyData);
         if ((keyData & Keys.KeyCode) == Keys.Space && OutputSettings.CaptureKeys.SpaceEnabled)
             return repeated || SwitchSelectionAnchor();
         if (Mode == CaptureMode.FixedRegion && keyData == Keys.Enter)
@@ -1266,6 +1275,7 @@ internal sealed partial class SessionController
         if (completed || refreshing || menuOpen || menuTransition) return;
         if (suppressedButtons != MouseButtons.None) return;
         if (confirmingControl) return;
+        if (ReviewingRectangle) { PressReview(overlay, button, eventPosition ?? CurrentOrLastPointer()); return; }
         bool choosingEnd = waitingForSecondPoint && !HasPointerPress;
         var beforeClick = OutputSettings.CaptureMouse.Before(button);
         bool selectEnd = choosingEnd && beforeClick == CaptureClickAction.Select;
@@ -1354,6 +1364,13 @@ internal sealed partial class SessionController
         // A modifier release can cancel the gesture while processing this button-up message.
         suppressedButtons &= ~button;
         if (completed || pressedButton != button) return;
+        if (review is { } frame)
+        {
+            frame.End();
+            ReleasePointer();
+            RefreshOverlays();
+            return;
+        }
         if (!desktopPress && SelectingControl)
         {
             if (controlDrag is { } drag) ConfirmControlDrag(drag);
@@ -1424,6 +1441,7 @@ internal sealed partial class SessionController
         controlToggled = false;
         pendingModeTap = null;
         ExitControlSelection();
+        review = null;
         waitingForSecondPoint = false;
         gesture.Reset();
         bool restoreConfinement = FreeDesktopDrag;

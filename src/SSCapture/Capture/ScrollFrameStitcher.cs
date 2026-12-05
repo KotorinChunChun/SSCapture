@@ -4,7 +4,7 @@ using SSCapture.Services;
 
 namespace SSCapture.Capture;
 
-internal enum ScrollFrameResult { First, Appended, Unchanged, Unmatched, Limit }
+internal enum ScrollFrameResult { First, Appended, Unchanged, Unmatched, Limit, Returning, Resumed }
 
 internal sealed class ScrollFrameStitcher
 {
@@ -13,9 +13,12 @@ internal sealed class ScrollFrameStitcher
     private readonly int padding;
     private readonly List<int[]> strips = [];
     private Frame? previous;
+    private Frame? beforeLastAppend;
+    private bool returning;
 
     private sealed record Frame(int[] Pixels, ulong[] Rows);
     internal int Height { get; private set; }
+    internal bool CanUndo => beforeLastAppend is not null;
 
     internal ScrollFrameStitcher(Size viewport, int padding)
     {
@@ -32,6 +35,12 @@ internal sealed class ScrollFrameStitcher
         if (bitmap.Size != viewport) throw new ArgumentException("取得した画面の寸法が変わりました。", nameof(bitmap));
 
         Frame current = Read(bitmap);
+        if (returning)
+        {
+            if (!previous!.Pixels.AsSpan().SequenceEqual(current.Pixels)) return ScrollFrameResult.Returning;
+            returning = false;
+            return ScrollFrameResult.Resumed;
+        }
         if (previous is not { } reference)
         {
             previous = current;
@@ -48,9 +57,52 @@ internal sealed class ScrollFrameStitcher
         if (!Fits(nextHeight)) return ScrollFrameResult.Limit;
 
         strips.Add(current.Pixels.AsSpan(overlap * viewport.Width).ToArray());
+        beforeLastAppend = reference;
         previous = current;
         Height = nextHeight;
         return ScrollFrameResult.Appended;
+    }
+
+    internal bool UndoLast()
+    {
+        if (beforeLastAppend is not { } reference) return false;
+        Height -= strips[^1].Length / viewport.Width;
+        strips.RemoveAt(strips.Count - 1);
+        previous = reference;
+        beforeLastAppend = null;
+        returning = true;
+        return true;
+    }
+
+    internal Bitmap BuildPreview(Size maximum)
+    {
+        if (Height == 0) throw new InvalidOperationException("撮影した画像がありません。");
+        double scale = Math.Min(1, Math.Min((double)maximum.Width / viewport.Width, (double)maximum.Height / Height));
+        int width = Math.Max(1, (int)(viewport.Width * scale));
+        int height = Math.Max(1, (int)(Height * scale));
+        var bitmap = new Bitmap(width, height, PixelFormat.Format32bppRgb);
+        try
+        {
+            var data = bitmap.LockBits(new Rectangle(Point.Empty, bitmap.Size), ImageLockMode.WriteOnly, bitmap.PixelFormat);
+            try
+            {
+                int strip = 0, startRow = 0;
+                var pixels = new int[width];
+                for (int y = 0; y < height; y++)
+                {
+                    int sourceY = y * Height / height;
+                    while (sourceY >= startRow + strips[strip].Length / viewport.Width)
+                        startRow += strips[strip++].Length / viewport.Width;
+                    int offset = (sourceY - startRow) * viewport.Width;
+                    for (int x = 0; x < width; x++)
+                        pixels[x] = strips[strip][offset + x * viewport.Width / width];
+                    Marshal.Copy(pixels, 0, data.Scan0 + y * data.Stride, width);
+                }
+            }
+            finally { bitmap.UnlockBits(data); }
+            return bitmap;
+        }
+        catch { bitmap.Dispose(); throw; }
     }
 
     private bool Fits(int height)

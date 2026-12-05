@@ -10,6 +10,33 @@ internal static partial class Program
     static partial void UiTests()
     {
         SettingsPageResetTests();
+        Run("プリセット比較は同種の設定値を読取専用で比較し一致行を切り替える", () =>
+        {
+            var settings = new AppSettings
+            {
+                SavedRegions = [new() { Name = "入力A", IsDefault = true }, new() { Name = "入力B", IncludeCursor = true }],
+                CapturePresets = [new() { Name = "出力A", IsDefault = true }, new() { Name = "出力B", Destination = OutputDestination.File }]
+            };
+            Verify(input: true, "カーソルを含める");
+            Verify(input: false, "ファイル保存");
+
+            void Verify(bool input, string differentItem)
+            {
+                using var form = new PresetComparisonForm(settings, input);
+                _ = form.Handle;
+                var left = (ComboBox)form.Controls.Find("PresetComparisonLeft", true).Single();
+                var right = (ComboBox)form.Controls.Find("PresetComparisonRight", true).Single();
+                var rows = (DataGridView)form.Controls.Find("PresetDifferences", true).Single();
+                Check(rows.ReadOnly && left.Items.Count == 2 && right.Items.Count == 2, "比較対象や表の編集可否が不正");
+                var change = rows.Rows.Cast<DataGridViewRow>().Single(row => (string?)row.Cells[0].Value == differentItem);
+                Equal("OFF", (string?)change.Cells[1].Value);
+                Equal("ON", (string?)change.Cells[2].Value);
+                right.SelectedIndex = left.SelectedIndex;
+                Equal(0, rows.Rows.Count);
+                ((CheckBox)form.Controls.Find("ShowEqualPresetValues", true).Single()).Checked = true;
+                Check(rows.Rows.Count > 10, "一致する設定を表示できない");
+            }
+        });
         Run("基本は指定の順序・項目名・ツールチップで、グリッド間隔とガイドを個別に保存する", () =>
         {
             AppSettings? saved = null;

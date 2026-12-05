@@ -21,12 +21,23 @@ internal sealed partial class TrayApplicationContext
         if (historyForm is null || historyForm.IsDisposed)
         {
             historyForm = new HistoryForm(history, CopyHistoryAsync, () => settings.ImageEditors, EditHistoryAsync,
-                drag: DragHistoryAsync, copyOcr: CopyHistoryOcrAsync);
+                drag: DragHistoryAsync, copyOcr: CopyHistoryOcrAsync, registerPreset: RegisterHistoryPresetAsync);
             historyForm.FormClosed += (_, _) => historyForm = null;
         }
 
         historyForm.RefreshEntries();
         WindowVisibility.Show(historyForm);
+    }
+
+    private Task<string> RegisterHistoryPresetAsync(Guid id)
+    {
+        var entry = history.Find(id) ?? throw new InvalidOperationException("この画像は履歴から削除されています。");
+        var preset = entry.CreateInputPreset(RegionCoordinates.ReadDisplays(), settings.SavedRegions);
+        string? error = form is { IsDisposed: false } editor
+            ? editor.RegisterHistoryPreset(preset)
+            : SaveSettings(settings with { SavedRegions = [.. settings.SavedRegions, preset] });
+        if (error is not null) throw new InvalidOperationException(error);
+        return Task.FromResult($"入力プリセット「{preset.Name}」に登録しました。");
     }
 
     private async Task<string> DragHistoryAsync(Guid id, Control source, CancellationToken gesture)

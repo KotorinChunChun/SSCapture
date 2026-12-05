@@ -49,7 +49,8 @@ internal sealed class CapturePresetEditor : UserControl
         return true;
     }
     internal string? Error { get; private set; }
-    internal CapturePresetEditor(AppSettings initial, Func<AppSettings> readSettings, Action<string>? openPresetShortcuts = null)
+    internal CapturePresetEditor(AppSettings initial, Func<AppSettings> readSettings, Action<string>? openPresetShortcuts = null,
+        Action? comparePresets = null)
     {
         this.readSettings = readSettings; initialSettings = initial;
         Name = "CapturePresetEditor"; Dock = DockStyle.Fill;
@@ -78,7 +79,7 @@ internal sealed class CapturePresetEditor : UserControl
                 StoreCurrent();
                 if (Error is null && editing is { } preset) openPresetShortcuts(preset.Id);
             };
-            Add(header, "ショートカットキー", open, 1);
+            Add(header, "ショートカットキー", SettingsEditorActions.WithComparison(open, "CompareOutputPresets", comparePresets), 1);
         }
         var tabs = new TabControl { Name = "OutputPresetSections", Dock = DockStyle.Fill }; right.Controls.Add(tabs, 0, 1);
         var output = Page("出力・画像"); naming = Page("保存・OCR"); var metadata = Page("撮影情報");

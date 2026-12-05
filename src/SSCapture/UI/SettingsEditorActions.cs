@@ -30,6 +30,21 @@ internal static class SettingsEditorActions
         return button;
     }
 
+    internal static Control WithComparison(Button shortcut, string name, Action? compare)
+    {
+        if (compare is null) return shortcut;
+        var row = new TableLayoutPanel { ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
+        row.ColumnStyles.Add(new(SizeType.Percent, 66));
+        row.ColumnStyles.Add(new(SizeType.Percent, 34));
+        var button = CreateButton("差分を比較", name, compare);
+        shortcut.Dock = button.Dock = DockStyle.Fill;
+        shortcut.Margin = new Padding(0, 0, 6, 0);
+        button.Margin = Padding.Empty;
+        row.Controls.Add(shortcut, 0, 0);
+        row.Controls.Add(button, 1, 0);
+        return row;
+    }
+
     internal static void AddDefaultButton(TableLayoutPanel listColumn, string name, Action action)
     {
         var button = CreateDefaultButton(name, action);

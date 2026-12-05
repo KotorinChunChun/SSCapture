@@ -83,6 +83,19 @@ internal static partial class Program
                 MoveInSteps(session, start, end);
                 return end;
             });
+        // 2点を決めたあと、範囲を調整して確定を待つ状態。
+        await CaptureSceneAsync(Path.Combine(output, "capture-scene-two-clicks-adjust.png"), settingsImage,
+            settings with { SelectionMethod = CaptureSelectionMethod.TwoClicksAdjust }, CaptureMode.Rectangle, null,
+            new Point(245, 190), session =>
+            {
+                var overlay = SceneOverlay(session);
+                foreach (Point point in new Point[] { new(245, 190), new(865, 486) })
+                {
+                    session.MouseDown(overlay, MouseButtons.Left, point);
+                    session.MouseUp(MouseButtons.Left, point);
+                }
+                return new Point(865, 486);
+            }, cropToOverlay: true);
         // ウィンドウ撮影で、資料の窓を指している状態。拡大鏡に棒グラフの角が映る位置を指す。
         await CaptureSceneAsync(Path.Combine(output, "capture-scene-window.png"), settingsImage, settings, CaptureMode.Window, null,
             new Point(1534, 424), session => new Point(1534, 424));
@@ -101,7 +114,7 @@ internal static partial class Program
     }
 
     private static async Task CaptureSceneAsync(string path, string settingsImage, AppSettings settings, CaptureMode mode,
-        Size? fixedSize, Point initialPointer, Func<SessionController, Point> operate)
+        Size? fixedSize, Point initialPointer, Func<SessionController, Point> operate, bool cropToOverlay = false)
     {
         DesktopSnapshot snapshot = new(SceneDesktop(settingsImage), SceneMonitor, [SceneMonitor]);
         var options = new CaptureOptions(mode, CaptureIntent.Screenshot, OutputDestination.Clipboard, FreezeFrame: true,
@@ -137,8 +150,11 @@ internal static partial class Program
                 Cursors.Default.Draw(graphics, new Rectangle(pointer.X - SceneMonitor.Left, pointer.Y - SceneMonitor.Top,
                     Cursors.Default.Size.Width, Cursors.Default.Size.Height));
             }
-            image.Save(path, ImageFormat.Png);
-            Console.WriteLine($"{Path.GetFileName(path)} {image.Width}x{image.Height}");
+            using var visible = cropToOverlay ? image.Clone(Rectangle.Intersect(new(Point.Empty, image.Size),
+                new(Point.Empty, overlay.Size)), image.PixelFormat) : null;
+            var result = visible ?? image;
+            result.Save(path, ImageFormat.Png);
+            Console.WriteLine($"{Path.GetFileName(path)} {result.Width}x{result.Height}");
         }
         finally
         {

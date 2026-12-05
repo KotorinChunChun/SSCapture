@@ -227,7 +227,7 @@ internal static partial class Program
                 {
                     _ = overlay.Handle;
                     session.MouseDown(overlay, MouseButtons.Left, basis.Location, Keys.None);
-                    if (method == CaptureSelectionMethod.TwoClicks) session.MouseUp(MouseButtons.Left, basis.Location, Keys.None);
+                    if (method != CaptureSelectionMethod.Drag) session.MouseUp(MouseButtons.Left, basis.Location, Keys.None);
                     session.MoveTo(end);
                     session.MouseWheel(end, 240);
                     Rectangle adjusted = Rectangle.Inflate(basis, 2, 2);
@@ -242,8 +242,9 @@ internal static partial class Program
                         session.MouseWheel(anchor, 240);
                         Equal(adjusted, session.DisplaySelection);
                     }
-                    if (method == CaptureSelectionMethod.TwoClicks) session.MouseDown(overlay, MouseButtons.Left, end, Keys.None);
+                    if (method != CaptureSelectionMethod.Drag) session.MouseDown(overlay, MouseButtons.Left, end, Keys.None);
                     session.MouseUp(MouseButtons.Left, end, Keys.None);
+                    if (method == CaptureSelectionMethod.TwoClicksAdjust) session.HandleCommandKey(Keys.Enter);
                     Check(session.Completion.IsCompletedSuccessfully, "Spaceを使った矩形を確定できない");
                     using var outcome = session.Completion.Result;
                     Equal(adjusted, outcome.Selection!.Bounds);
@@ -251,6 +252,52 @@ internal static partial class Program
                 }
                 finally { session.Cancel(); }
             }
+        });
+        Run("2点クリックの確定前調整は枠を移動・拡大しEnterで同じ画素を取得する", () =>
+        {
+            var session = RectangleSelectionSession(new Services.AppSettings { SelectionMethod = CaptureSelectionMethod.TwoClicksAdjust });
+            using var overlay = new CaptureOverlay(session, new(0, 0, 400, 300));
+            try
+            {
+                _ = overlay.Handle;
+                Drag(new(40, 50), new(40, 50));
+                Drag(new(140, 120), new(140, 120));
+                Equal(new Rectangle(40, 50, 100, 70), session.DisplaySelection);
+                Check(session.ReviewingRectangle && !session.Completion.IsCompleted, "2点目で確定した");
+                session.MoveTo(new(300, 200));
+                Equal(new Rectangle(40, 50, 100, 70), session.DisplaySelection);
+                Drag(new(75, 75), new(95, 92));
+                Drag(new(160, 137), new(185, 157));
+                session.HandleCommandKey(Keys.Left);
+                Rectangle expected = new(59, 67, 125, 90);
+                Equal(expected, session.DisplaySelection);
+                session.Snapshot.Image.SetPixel(expected.Left, expected.Top, Color.Red);
+                Check(session.HandleCommandKey(Keys.Enter) && session.Completion.IsCompletedSuccessfully, "Enterで確定できない");
+                using var result = session.Completion.Result;
+                Equal(expected, result.Selection!.Bounds);
+                Equal(expected.Size, result.Image!.Size);
+                Equal(Color.Red.ToArgb(), result.Image.GetPixel(0, 0).ToArgb());
+            }
+            finally { session.Cancel(); }
+
+            void Drag(Point from, Point to)
+            {
+                session.MouseDown(overlay, MouseButtons.Left, from, Keys.None);
+                session.MoveTo(to);
+                session.MouseUp(MouseButtons.Left, to, Keys.None);
+            }
+        });
+        Run("2点クリックの枠は負の座標とモニター端、最小寸法を保つ", () =>
+        {
+            Rectangle limit = new(-1920, -300, 1920, 1080);
+            var frame = new RectangleReview(new(-1800, -200, 100, 100), new(-1700, -100));
+            Check(frame.Begin(new(-1750, -150)), "枠内をつかめない");
+            frame.Move(new(-1919, -299), limit);
+            frame.End();
+            Equal(new Rectangle(-1920, -300, 100, 100), frame.Bounds);
+            Check(frame.Begin(new(-1820, -200)), "右下をつかめない");
+            frame.Move(new(-2020, -400), limit);
+            Equal(new Rectangle(-1920, -300, 2, 2), frame.Bounds);
         });
         Run("矩形の2点クリックは1点目で確定せず終点まで同じ始点を使う", () =>
         {

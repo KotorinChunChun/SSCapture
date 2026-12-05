@@ -415,9 +415,12 @@ internal static partial class Program
         {
             using var menu = new CaptureContextMenu(OutputDestination.Clipboard, _ => { }, () => { }, () => { },
                 CaptureMode.FixedRegion);
-            bool magnifier = false, share = true, twoClicks = false;
-            void UpdateMenu() { menu.SetRectangleSelectionMethod(twoClicks); menu.SetPresentationOptions(magnifier, share); }
-            menu.AddRectangleSelectionMethods(() => { twoClicks = false; UpdateMenu(); }, () => { twoClicks = true; UpdateMenu(); });
+            bool magnifier = false, share = true;
+            var method = CaptureSelectionMethod.Drag;
+            void UpdateMenu() { menu.SetRectangleSelectionMethod(method); menu.SetPresentationOptions(magnifier, share); }
+            menu.AddRectangleSelectionMethods(() => { method = CaptureSelectionMethod.Drag; UpdateMenu(); },
+                () => { method = CaptureSelectionMethod.TwoClicks; UpdateMenu(); },
+                () => { method = CaptureSelectionMethod.TwoClicksAdjust; UpdateMenu(); });
             menu.AddPresentationOptions(magnifier, value => { magnifier = value; UpdateMenu(); },
                 share, value => { share = value; UpdateMenu(); });
             Check(!menu.Command("RectangleSelectionMethod").Available, "固定サイズに選択方法が表示された");
@@ -426,8 +429,11 @@ internal static partial class Program
             menu.Command("SelectionMethodTwoClicks").PerformClick();
             menu.Command("ShowMagnifier").PerformClick();
             menu.Command("ShareCapturePresentation").PerformClick();
-            Check(twoClicks && magnifier && !share && menu.Command("SelectionMethodTwoClicks").Checked
+            Check(method == CaptureSelectionMethod.TwoClicks && magnifier && !share && menu.Command("SelectionMethodTwoClicks").Checked
                 && menu.Command("ShowMagnifier").Checked && !menu.Command("ShareCapturePresentation").Checked, "親のコールバックとメニューの状態が不一致");
+            menu.Command("SelectionMethodTwoClicksAdjust").PerformClick();
+            Check(method == CaptureSelectionMethod.TwoClicksAdjust && menu.Command("SelectionMethodTwoClicksAdjust").Checked
+                && !menu.Command("SelectionMethodTwoClicks").Checked, "確定前調整の選択がメニューに反映されない");
         });
         Run("トレイで選んだモニターは番号が変わっても同じ表示先を解決する", () =>
         {

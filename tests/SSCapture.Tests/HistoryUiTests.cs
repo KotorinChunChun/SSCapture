@@ -9,6 +9,47 @@ internal static partial class Program
 {
     static partial void HistoryUiTests()
     {
+        Run("履歴の1件を出力画像の大きさではなく実座標で固定入力プリセットに登録する", () =>
+        {
+            using var history = new CaptureHistory();
+            using var image = new Bitmap(120, 80);
+            Rectangle actual = new(-160, -12, 100, 60);
+            DateTimeOffset time = DateTimeOffset.Now;
+            history.Add(image, null, time, actual);
+            history.Add(image, null, time.AddSeconds(1));
+            AppSettings settings = new AppSettings().EnsurePresets();
+            AppSettings? saved = null;
+            using var settingsForm = new SettingsForm(settings, next => { saved = next; return null; }, _ => { }, () => []);
+            Guid? registered = null;
+            DisplayLayout[] displays = [new("left", "左", new(-800, -100, 800, 600), 96, 96)];
+            using var form = new HistoryForm(history, _ => Task.FromResult("コピー"), () => [], (_, _) => Task.FromResult("編集"),
+                registerPreset: id =>
+                {
+                    registered = id;
+                    var entry = history.Find(id)!;
+                    var preset = entry.CreateInputPreset(displays, settings.SavedRegions);
+                    Equal(actual, preset.Bounds);
+                    Equal(actual, RegionCoordinates.Resolve(preset, displays));
+                    Equal<string?>(null, settingsForm.RegisterHistoryPreset(preset));
+                    return Task.FromResult("登録完了");
+                });
+            var list = (ListBox)form.Controls.Find("HistoryEntries", true).Single();
+            var button = (Button)form.Controls.Find("RegisterHistoryPreset", true).Single();
+            list.SelectedIndex = 0;
+            Check(!button.Enabled, "範囲のない旧履歴を登録できる");
+            list.SetSelected(1, true);
+            Check(!button.Enabled, "複数選択から登録できる");
+            list.SetSelected(0, false);
+            Check(button.Enabled, "実座標のある履歴を登録できない");
+            RecordingClick(button);
+            Equal<Guid?>(history.Entries[1].Id, registered);
+            var added = saved!.SavedRegions.Single(item => !settings.SavedRegions.Any(old => old.Id == item.Id));
+            Check(added.UseFixedCoordinates && !added.IsDefault && added.Mode == CaptureMode.FixedRegion, "固定位置の追加になっていない");
+            Equal(settings.SavedRegions.Single(p => p.IsDefault).Id, saved.SavedRegions.Single(p => p.IsDefault).Id);
+            Equal(2, history.Entries.Count);
+            var second = history.Entries[1].CreateInputPreset(displays, saved.SavedRegions);
+            Check(second.Name != added.Name, "繰り返し登録で名前が重複した");
+        });
         Run("古い履歴のコピー・編集通知の後も前回の撮影結果は最新の撮影を表示する", () =>
         {
             var toast = new FakeCaptureToast();

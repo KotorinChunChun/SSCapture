@@ -55,7 +55,8 @@ internal sealed class RegionManagerForm : BrandedForm
         Func<Size?, CaptureAnchor, Task<Rectangle?>>? selectAnchoredRegion = null, bool embedded = false, AppSettings? profileSettings = null,
         Action<string>? openPresetShortcuts = null, Func<IReadOnlyList<ApplicationCaptureWindow>>? applicationWindows = null,
         Func<IReadOnlyList<ActiveCaptureMonitor>>? monitorDisplays = null,
-        Func<Form, IReadOnlyList<ActiveCaptureMonitor>, bool, ActiveCaptureMonitor?>? pickMonitor = null)
+        Func<Form, IReadOnlyList<ActiveCaptureMonitor>, bool, ActiveCaptureMonitor?>? pickMonitor = null,
+        Action? comparePresets = null)
         : base("入力プリセット")
     {
         this.profileSettings = profileSettings;
@@ -130,7 +131,7 @@ internal sealed class RegionManagerForm : BrandedForm
         {
             var open = Button("プリセット撮影を設定", "OpenInputPresetShortcuts", ButtonRole.Secondary);
             open.Click += (_, _) => { if (StoreCurrent() && editing is { } preset) openPresetShortcuts(preset.Id); };
-            shortcutField = open;
+            shortcutField = SettingsEditorActions.WithComparison(open, "CompareInputPresets", comparePresets);
             Disposed += (_, _) => shortcut.Dispose();
         }
         AddField(editor, "ショートカットキー", shortcutField, 1);
@@ -247,7 +248,7 @@ internal sealed class RegionManagerForm : BrandedForm
         includeCursor = new CheckBox { Name = "IncludeCursor", Text = "画像・動画に含める", AutoSize = true, Dock = DockStyle.Fill }; AddField(conditions, "マウスカーソル", includeCursor, 5);
 
         selectionMethod = new ComboBox { Name = "SelectionMethod", Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList };
-        selectionMethod.Items.AddRange(["ドラッグ", "2点クリック"]);
+        selectionMethod.Items.AddRange(["ドラッグ", "2点クリック", "2点クリック（確定前に調整）"]);
         selectionMethod.SelectedIndex = 0;
         AddField(conditions, "選択方法", selectionMethod, 6);
         startDelay = new ComboBox { Name = "CaptureStartDelay", Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList };
@@ -496,6 +497,11 @@ internal sealed class RegionManagerForm : BrandedForm
         regions.AddRange(restored.Select(Clone));
         ReloadList(regions.Single(region => region.IsDefault).Id);
         SetStatus("標準の入力プリセットを初期設定に戻しました。");
+    }
+    internal void AppendSavedRegion(SavedRegion preset)
+    {
+        regions.Add(Clone(preset));
+        ReloadList(editing?.Id, load: false);
     }
     internal void UpdateLastRegion(SavedRegion? region)
     {
