@@ -41,13 +41,27 @@ internal static class HotkeyBridgeProcess
             if (identity.User is not { } user || ownIdentity.User is not { } ownUser || !user.Equals(ownUser)
                 || !GetTokenInformation(token, 20, out int value, sizeof(int), out _) || (value != 0) != elevated)
                 return null;
-            var buffer = new StringBuilder(32768);
-            int length = buffer.Capacity;
-            if (!QueryFullProcessImageNameW(process, 0, buffer, ref length)) return null;
-            string path = buffer.ToString();
+            string? path = ReadExecutablePath(process);
             return string.Equals(compareFullPath ? path : Path.GetFileName(path), expectedExecutable, StringComparison.OrdinalIgnoreCase)
                 ? pid : null;
         }
+    }
+
+    internal static string? ReadExecutablePath(int processId)
+    {
+        using var process = OpenProcess(0x1000, false, processId); // PROCESS_QUERY_LIMITED_INFORMATION
+        return process.IsInvalid ? null : ReadExecutablePath(process);
+    }
+
+    private static string? ReadExecutablePath(SafeProcessHandle process)
+    {
+        var buffer = new StringBuilder(512);
+        int length = buffer.Capacity;
+        if (QueryFullProcessImageNameW(process, 0, buffer, ref length)) return buffer.ToString();
+        if (Marshal.GetLastWin32Error() != 122) return null; // ERROR_INSUFFICIENT_BUFFER
+        buffer.Capacity = 32768;
+        length = buffer.Capacity;
+        return QueryFullProcessImageNameW(process, 0, buffer, ref length) ? buffer.ToString() : null;
     }
 
     [DllImport("kernel32.dll", SetLastError = true)]

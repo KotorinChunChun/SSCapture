@@ -66,7 +66,7 @@ internal static class WebPaste
 
 internal static class WebPasteInput
 {
-    internal const uint InputMarker = 0x53534350;
+    internal const uint InputMarker = KeyboardHook.WebPasteInputMarker;
 
     internal static (long Window, long Focus)? ReadForeground()
     {

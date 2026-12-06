@@ -1,5 +1,7 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Security.Principal;
+using System.Text;
 
 namespace SSCapture.Services;
 
@@ -12,7 +14,9 @@ internal static class HotkeyBridgeProtocol
         "KotorinToys", "SSCaptureHotkeyBridge", Executable);
 
     // The elevated process accepts only these capture chords. Arbitrary keys and
-    // application, preset, path, and command data stay in the desktop process.
+    // presets, paths and commands stay in the desktop process. The opt-out
+    // accepts only executable basenames, used for comparison in the hook.
+    private static readonly UTF8Encoding StrictUtf8 = new(false, true);
     private const HotkeyModifiers WinShift = HotkeyModifiers.Windows | HotkeyModifiers.Shift;
     private static readonly HashSet<HotkeyBinding> allowed = new[]
     {
@@ -33,11 +37,14 @@ internal static class HotkeyBridgeProtocol
         }
     }
 
-    internal static async Task SendBindingsAsync(Stream pipe, IReadOnlyList<HotkeyBinding> bindings, CancellationToken token)
+    internal static async Task SendBindingsAsync(Stream pipe, IReadOnlyList<HotkeyBinding> bindings, CancellationToken token,
+        string[]? remoteApplications = null)
     {
         Validate(bindings);
         byte[] bytes = new byte[5 + bindings.Count * 2];
-        "SCH1"u8.CopyTo(bytes);
+        string[] targets = remoteApplications is { Length: > 0 } ? ValidateRemoteApplications(remoteApplications) : [];
+        bool includeRemote = targets.Length > 0;
+        (includeRemote ? "SCH2"u8 : "SCH1"u8).CopyTo(bytes);
         bytes[4] = (byte)bindings.Count;
         for (int index = 0; index < bindings.Count; index++)
         {
@@ -45,14 +52,26 @@ internal static class HotkeyBridgeProtocol
             bytes[6 + index * 2] = (byte)bindings[index].Modifiers;
         }
         await pipe.WriteAsync(bytes, token);
+        if (!includeRemote) return;
+        bytes = new byte[2 + StrictUtf8.GetMaxByteCount(RemoteHotkeyPassthrough.MaximumNameLength)];
+        await pipe.WriteAsync(new[] { (byte)targets.Length }, token);
+        foreach (string name in targets)
+        {
+            int length;
+            try { length = StrictUtf8.GetBytes(name, bytes.AsSpan(2)); }
+            catch (EncoderFallbackException ex) { throw new IOException("撮影キー補助の実行ファイル名が不正です。", ex); }
+            BinaryPrimitives.WriteUInt16LittleEndian(bytes, (ushort)length);
+            await pipe.WriteAsync(bytes.AsMemory(0, length + 2), token);
+        }
     }
 
-    internal static async Task<HotkeyBinding[]> ReadBindingsAsync(Stream pipe, CancellationToken token)
+    internal static async Task<(HotkeyBinding[] Bindings, string[] RemoteApplications)> ReadConfigurationAsync(Stream pipe, CancellationToken token)
     {
         byte[] header = new byte[5];
         await pipe.ReadExactlyAsync(header, token);
         int count = header[4];
-        if (!header.AsSpan(0, 4).SequenceEqual("SCH1"u8) || count == 0 || count > allowed.Count)
+        bool includeRemote = header.AsSpan(0, 4).SequenceEqual("SCH2"u8);
+        if ((!includeRemote && !header.AsSpan(0, 4).SequenceEqual("SCH1"u8)) || count == 0 || count > allowed.Count)
             throw new IOException("撮影キー補助の設定形式が一致しません。");
         byte[] bytes = new byte[count * 2];
         await pipe.ReadExactlyAsync(bytes, token);
@@ -60,7 +79,23 @@ internal static class HotkeyBridgeProtocol
         for (int index = 0; index < count; index++)
             bindings[index] = new(bytes[index * 2], (HotkeyModifiers)bytes[index * 2 + 1]);
         Validate(bindings);
-        return bindings;
+        if (!includeRemote) return (bindings, []);
+
+        int applicationCount = await ReadByteAsync(pipe, token);
+        if (applicationCount is 0 or > RemoteHotkeyPassthrough.MaximumApplications)
+            throw new IOException("撮影キー補助の対象アプリ件数が不正です。");
+        var remoteApplications = new string[applicationCount];
+        var buffer = new byte[StrictUtf8.GetMaxByteCount(RemoteHotkeyPassthrough.MaximumNameLength)];
+        for (int index = 0; index < applicationCount; index++)
+        {
+            await pipe.ReadExactlyAsync(buffer.AsMemory(0, 2), token);
+            int length = BinaryPrimitives.ReadUInt16LittleEndian(buffer);
+            if (length == 0 || length > buffer.Length) throw new IOException("撮影キー補助の実行ファイル名が不正です。");
+            await pipe.ReadExactlyAsync(buffer.AsMemory(0, length), token);
+            try { remoteApplications[index] = StrictUtf8.GetString(buffer, 0, length); }
+            catch (DecoderFallbackException ex) { throw new IOException("撮影キー補助の実行ファイル名が不正です。", ex); }
+        }
+        return (bindings, ValidateRemoteApplications(remoteApplications));
     }
 
     internal static async Task<byte> ReadByteAsync(Stream pipe, CancellationToken token)
@@ -74,5 +109,11 @@ internal static class HotkeyBridgeProtocol
     {
         if (bindings.Count == 0 || bindings.Count > allowed.Count || bindings.Distinct().Count() != bindings.Count || bindings.Any(binding => !Supports(binding)))
             throw new IOException("撮影キー補助で許可されていないキー登録です。");
+    }
+
+    private static string[] ValidateRemoteApplications(string[] names)
+    {
+        try { return RemoteHotkeyPassthrough.ValidateApplications(names); }
+        catch (ArgumentException ex) { throw new IOException("撮影キー補助の対象アプリ設定が不正です。", ex); }
     }
 }

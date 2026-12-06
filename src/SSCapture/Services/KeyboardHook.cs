@@ -6,6 +6,7 @@ namespace SSCapture.Services;
 
 internal sealed partial class KeyboardHook : IDisposable
 {
+    internal const uint WebPasteInputMarker = 0x53534350;
     private static readonly (int Key, KeyboardModifiers Modifier)[] ModifierKeys =
     [
         (0x5B, KeyboardModifiers.LeftWindows), (0x5C, KeyboardModifiers.RightWindows),
@@ -17,6 +18,7 @@ internal sealed partial class KeyboardHook : IDisposable
     private readonly HookProc callback;
     private readonly WaitCallback dispatchCapture;
     private readonly HotkeyAssignment[] assignments;
+    private readonly Func<bool>? passToForeground;
     private readonly ManualResetEventSlim initialized = new(false);
     private HotkeyState state = new();
     private Exception? startupError;
@@ -36,10 +38,12 @@ internal sealed partial class KeyboardHook : IDisposable
         }
     }
 
-    internal KeyboardHook(HotkeyAssignment[] assignments, Action<HotkeyDecision> onCapture, bool initiallyEnabled)
+    internal KeyboardHook(HotkeyAssignment[] assignments, Action<HotkeyDecision> onCapture, bool initiallyEnabled,
+        Func<bool>? passToForeground = null)
     {
         ArgumentNullException.ThrowIfNull(onCapture);
         this.assignments = assignments;
+        this.passToForeground = passToForeground;
         Enabled = initiallyEnabled && assignments.Length > 0;
         callback = HandleKeyboard;
         dispatchCapture = intent =>
@@ -104,13 +108,13 @@ internal sealed partial class KeyboardHook : IDisposable
             bool isUp = kind is 0x0101 or 0x0105;
             if (isDown || isUp)
             {
-                if ((Marshal.ReadInt32(data, 8) & 0x10) != 0 && (nuint)Marshal.ReadIntPtr(data, 16) == WebPasteInput.InputMarker)
+                if ((Marshal.ReadInt32(data, 8) & 0x10) != 0 && (nuint)Marshal.ReadIntPtr(data, 16) == WebPasteInputMarker)
                     return CallNextHookEx(hook, code, message, data);
                 int virtualKey = Marshal.ReadInt32(data);
                 // A lock/unlock or an earlier hook may hide modifier releases. The
                 // current event is a target key, so prior modifier state is valid.
                 if (state.IsTargetKey(virtualKey)) state.SynchronizeModifiers(ReadModifiers());
-                HotkeyDecision decision = state.Process(virtualKey, isDown, Enabled, Volatile.Read(ref bridgeBindings));
+                HotkeyDecision decision = state.Process(virtualKey, isDown, Enabled, Volatile.Read(ref bridgeBindings), passToForeground);
                 if (decision.Capture) ThreadPool.QueueUserWorkItem(dispatchCapture, decision);
                 if (decision.Suppress) return 1;
             }

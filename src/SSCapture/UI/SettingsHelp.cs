@@ -24,6 +24,7 @@ internal static class SettingsHelp
         ["CaptureCommandIntent"] = "コマンドを生成できるのは静止画です。録画はトレイまたは録画ショートカットから開始します。",
         ["CaptureCommandMethod"] = "範囲選択は実行時に範囲を選びます。固定範囲では座標を指定し、入力プリセットに従う場合は登録した撮影方式を使います。",
         ["PresetCaptureShortcuts"] = "Ctrl＋クリックで離れた行、Shift＋クリックで連続した行を選べます。複数行の出力プリセットをまとめて変更できます。",
+        ["OpenRemoteHotkeySettings"] = "登録したリモート接続アプリが前面にあるとき、撮影ショートカットをそのアプリに渡す設定を開きます。",
         ["PresetCaptureShortcut"] = "選んだ組み合わせで静止画撮影または録画を開始するキーです。Windows キー・Ctrl・Alt・Shiftと最後のキーを選びます。",
         ["ShortcutCaptureIntent"] = "静止画または録画を選びます。録画中に録画のキーを押すと停止します。",
         ["ShortcutInputPreset"] = "「既定を使う」は撮影時点の既定入力を使います。静止画で固定座標のプリセットを指定すると、その範囲をすぐに撮影します。",

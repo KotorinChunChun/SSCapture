@@ -76,11 +76,28 @@ internal sealed partial class SettingsForm
             var footer = new Panel { Name = "WorkShortcutFooter", Dock = DockStyle.Bottom, Height = actions.Height };
             actions.AutoSize = true;
             actions.Dock = DockStyle.Right;
-            footer.Controls.AddRange([CreateConflictToolsButton(page), actions]);
+            var tools = new FlowLayoutPanel { Dock = DockStyle.Left, AutoSize = true, WrapContents = false, Margin = Padding.Empty };
+            var conflict = CreateConflictToolsButton(page);
+            conflict.Margin = new Padding(0, 4, 8, 4);
+            var remote = SettingsEditorActions.CreateButton(RemoteHotkeyForm.SettingsTitle, "OpenRemoteHotkeySettings", OpenRemoteHotkeySettings);
+            remote.Width = 184;
+            remote.Margin = new Padding(0, 4, 0, 4);
+            tools.Controls.AddRange([conflict, remote]);
+            footer.Controls.AddRange([tools, actions]);
             page.Controls.Add(footer);
             return;
         }
         page.Controls.Add(actions);
+    }
+
+    private void OpenRemoteHotkeySettings()
+    {
+        using var dialog = new RemoteHotkeyForm(committed, (enabled, names) => CommitEditorSettings(committed with
+        {
+            PassHotkeysToRemoteApps = enabled,
+            RemoteHotkeyApplicationNames = names
+        }));
+        if (dialog.ShowDialog(this) == DialogResult.OK) SetStatus("リモート接続のキー設定を適用しました。");
     }
 
     internal void ResetSelectedPage(Func<bool>? confirm = null)

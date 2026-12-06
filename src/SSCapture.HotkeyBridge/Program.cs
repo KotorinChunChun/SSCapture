@@ -34,10 +34,12 @@ internal static class Program
     private static async Task RunAsync(Stream pipe)
     {
         using var handshake = new CancellationTokenSource(TimeSpan.FromSeconds(12));
-        var bindings = await HotkeyBridgeProtocol.ReadBindingsAsync(pipe, handshake.Token);
+        var (bindings, remoteApplications) = await HotkeyBridgeProtocol.ReadConfigurationAsync(pipe, handshake.Token);
         var assignments = bindings.Select((binding, index) => new HotkeyAssignment(binding, CaptureIntent.Screenshot, DisplayNumber: index + 1)).ToArray();
         var pending = Channel.CreateBounded<byte>(new BoundedChannelOptions(16) { SingleReader = true, FullMode = BoundedChannelFullMode.DropWrite });
-        using var hook = new KeyboardHook(assignments, decision => pending.Writer.TryWrite((byte)(decision.DisplayNumber - 1)), initiallyEnabled: false);
+        using var hook = new KeyboardHook(assignments, decision => pending.Writer.TryWrite((byte)(decision.DisplayNumber - 1)),
+            initiallyEnabled: false, passToForeground: remoteApplications.Length > 0
+                ? new RemoteHotkeyPassthrough(remoteApplications).MatchesForeground : null);
         await pipe.WriteAsync(new byte[] { HotkeyBridgeProtocol.Ready }, handshake.Token);
         if (await HotkeyBridgeProtocol.ReadByteAsync(pipe, handshake.Token) != HotkeyBridgeProtocol.Activate) return;
         using var connected = new CancellationTokenSource();

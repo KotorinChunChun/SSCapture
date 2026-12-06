@@ -15,9 +15,10 @@ internal sealed partial class KeyboardHook
     public KeyboardHook(Action<CaptureIntent> onCapture, AppSettings settings, bool initiallyEnabled,
         Action<int>? onInstantCapture = null, Action<string>? onRegionCapture = null, Action<string>? onPresetCapture = null)
         : this(HotkeyBinding.ReadAssignments(settings), MakeDispatch(onCapture, onInstantCapture, onRegionCapture, onPresetCapture),
-            initiallyEnabled)
+            initiallyEnabled, settings.PassHotkeysToRemoteApps && settings.RemoteHotkeyApplicationNames.Length > 0
+                ? new RemoteHotkeyPassthrough(settings.RemoteHotkeyApplicationNames).MatchesForeground : null)
     {
-        bridge = HotkeyBridgeServer.TryStart(this, assignments);
+        bridge = HotkeyBridgeServer.TryStart(this, assignments, settings.PassHotkeysToRemoteApps ? settings.RemoteHotkeyApplicationNames : []);
     }
 
     partial void CancelBridgeLease() => bridge?.CancelLease();

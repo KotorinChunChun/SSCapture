@@ -39,7 +39,8 @@ internal sealed class HotkeyState
     internal void SynchronizeModifiers(KeyboardModifiers current) => modifiers = current;
     internal bool IsTargetKey(int virtualKey) => bindings.ContainsKey(virtualKey);
 
-    internal HotkeyDecision Process(int virtualKey, bool isDown, bool enabled, IReadOnlySet<HotkeyBinding>? bridgeBindings = null)
+    internal HotkeyDecision Process(int virtualKey, bool isDown, bool enabled, IReadOnlySet<HotkeyBinding>? bridgeBindings = null,
+        Func<bool>? passToForeground = null)
     {
         KeyboardModifiers modifier = virtualKey switch
         {
@@ -69,7 +70,8 @@ internal sealed class HotkeyState
             if (virtualKey == 0x2C && !wasDown && enabled)
             {
                 HotkeyAssignment? releaseIntent = Match(candidates, bridgeBindings);
-                if (releaseIntent is HotkeyAssignment release) return new(true, true, release.Intent, release.DisplayNumber, release.RegionId, release.PresetKey);
+                if (releaseIntent is HotkeyAssignment release && passToForeground?.Invoke() != true)
+                    return new(true, true, release.Intent, release.DisplayNumber, release.RegionId, release.PresetKey);
             }
             return default;
         }
@@ -77,6 +79,7 @@ internal sealed class HotkeyState
             return suppressedIntent[virtualKey] is HotkeyAssignment repeated ? new(true, false, repeated.Intent, repeated.DisplayNumber, repeated.RegionId, repeated.PresetKey) : default;
         down[virtualKey] = true;
         HotkeyAssignment? matched = enabled ? Match(candidates, bridgeBindings) : null;
+        if (matched is not null && passToForeground?.Invoke() == true) return default;
         suppressedIntent[virtualKey] = matched;
         return matched is HotkeyAssignment capture ? new(true, true, capture.Intent, capture.DisplayNumber, capture.RegionId, capture.PresetKey) : default;
     }

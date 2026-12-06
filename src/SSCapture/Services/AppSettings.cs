@@ -22,6 +22,8 @@ internal sealed record AppSettings
     internal const string LastRecipeKeyId = "$last-recipe";
     internal const string DefaultLastRecipeShortcut = "Win+Ctrl+Shift+S";
     public string LastRecipeShortcut { get; init; } = DefaultLastRecipeShortcut;
+    public bool PassHotkeysToRemoteApps { get; init; }
+    public string[] RemoteHotkeyApplicationNames { get; init; } = ["mstsc.exe"];
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public PresetCaptureShortcut[]? PresetCaptureShortcuts { get; init; }
     public SavedRegion[] SavedRegions { get; init; } = [];
@@ -171,6 +173,7 @@ internal sealed record AppSettings
         if (FixedWidth is < 1 or > 32768 || FixedHeight is < 1 or > 32768 || (long)FixedWidth * FixedHeight > 100_000_000)
             throw new ArgumentException("固定サイズは1～32768px、合計1億画素以内で指定してください。");
         if (!Enum.IsDefined(FixedCaptureAnchor)) throw new ArgumentException("固定サイズの基点が正しくありません。");
+        RemoteHotkeyPassthrough.ValidateApplications(RemoteHotkeyApplicationNames);
         HotkeyBinding.ValidateSettings(this);
         bool usesSaveSettings = (DefaultDestination & (OutputDestination.File | OutputDestination.Pinned)) != 0;
         bool usesSaveDirectory = usesSaveSettings || DefaultDestination.HasFlag(OutputDestination.SettingsJson);

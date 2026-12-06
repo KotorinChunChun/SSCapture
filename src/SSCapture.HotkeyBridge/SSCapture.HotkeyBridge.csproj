@@ -15,5 +15,6 @@
     <Compile Include="../SSCapture/Services/HotkeyState.cs" Link="HotkeyState.cs" />
     <Compile Include="../SSCapture/Services/HotkeyBridgeProtocol.cs" Link="HotkeyBridgeProtocol.cs" />
     <Compile Include="../SSCapture/Services/HotkeyBridgeProcess.cs" Link="HotkeyBridgeProcess.cs" />
+    <Compile Include="../SSCapture/Services/RemoteHotkeyPassthrough.cs" Link="RemoteHotkeyPassthrough.cs" />
   </ItemGroup>
 </Project>

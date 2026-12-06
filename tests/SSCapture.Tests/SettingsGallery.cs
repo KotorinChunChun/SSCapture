@@ -60,6 +60,11 @@ internal static partial class Program
                 conflictTools.Show(form);
                 await RenderAsync(conflictTools);
                 SaveFormImage(conflictTools, Path.Combine(output, "05-conflict-tools.png"));
+                conflictTools.Close();
+                using var remote = new RemoteHotkeyForm(sample, (_, _) => null);
+                remote.Show(form);
+                await RenderAsync(remote);
+                SaveFormImage(remote, Path.Combine(output, "05-remote-hotkeys.png"));
                 exitCode = 0;
             }
             catch (Exception ex) { Console.Error.WriteLine(ex); }
