@@ -129,11 +129,11 @@ internal static partial class Program
 
             form.ResetSelectedPage();
             recipe.Value = "Win+Shift+1";
-            CaptureCommandClick(page, "SavePresetCaptureShortcuts");
+            CaptureCommandClick(Field<Control>(form, "WorkShortcutFooter"), "ApplyPageSettings");
             Check(Field<TextBox>(form, "Status").Text.Contains("重複", StringComparison.Ordinal), "再撮影キーとの競合を拒否しなかった");
             Equal(0, saves.Count);
             recipe.Value = AppSettings.DefaultLastRecipeShortcut;
-            CaptureCommandClick(page, "SavePresetCaptureShortcuts");
+            CaptureCommandClick(Field<Control>(form, "WorkShortcutFooter"), "ApplyPageSettings");
             var saved = saves.Single();
             Equal(AppSettings.DefaultLastRecipeShortcut, saved.LastRecipeShortcut);
             Equal(customMonitor, saved.SavedRegions.Single(region => region.Id == customMonitor.Id));
@@ -144,7 +144,7 @@ internal static partial class Program
 
             monitors = [Display(2)];
             form.ResetSelectedPage();
-            CaptureCommandClick(page, "SavePresetCaptureShortcuts");
+            CaptureCommandClick(Field<Control>(form, "WorkShortcutFooter"), "ApplyPageSettings");
             Equal("2", BoundMonitors(saves.Last()));
             Equal(saved.SavedRegions.Length, saves.Last().SavedRegions.Length);
 

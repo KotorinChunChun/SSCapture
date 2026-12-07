@@ -21,7 +21,7 @@ internal static partial class KeyDisplay
 
     internal static string Key(Keys key) => key switch
     {
-        Keys.LWin or Keys.RWin => "Windows キー",
+        Keys.LWin or Keys.RWin => "Windows",
         Keys.ControlKey => "Ctrl",
         Keys.ShiftKey => "Shift",
         Keys.Menu => "Alt",

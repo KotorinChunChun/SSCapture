@@ -2,8 +2,11 @@ using SSCapture.Services;
 
 namespace SSCapture.UI;
 
-internal sealed class ExternalApplicationsEditor : UserControl
+internal sealed class ExternalApplicationsEditor : UserControl, IScaledLayout
 {
+    private Action? refreshMetrics;
+    void IScaledLayout.RefreshLayoutMetrics() => refreshMetrics?.Invoke();
+
     private readonly List<ExternalApplication> applications;
     private const int VisibleRows = 6;
     private readonly DataGridView list;
@@ -83,6 +86,7 @@ internal sealed class ExternalApplicationsEditor : UserControl
         defaultButton.Width = 160;
         root.Controls.Add(defaultButton, 0, 1); root.SetColumnSpan(defaultButton, 2);
         UpdateListHeight();
+        refreshMetrics = UpdateListHeight;
         FontChanged += (_, _) => UpdateListHeight();
         DpiChangedAfterParent += (_, _) => UpdateListHeight();
         VisibleChanged += (_, _) => { if (Visible) RefreshUsage(); };
@@ -198,12 +202,12 @@ internal sealed class ExternalApplicationsEditor : UserControl
 
         void UpdateListHeight()
         {
-            int rowHeight = Font.Height + LogicalToDeviceUnits(8);
+            int rowHeight = Font.Height + UiScale.Logical(this, 8);
             list.RowTemplate.Height = rowHeight;
             foreach (DataGridViewRow row in list.Rows) row.Height = rowHeight;
             list.ColumnHeadersHeight = rowHeight;
             root.RowStyles[0].Height = list.ColumnHeadersHeight + VisibleRows * rowHeight
-                + list.Margin.Vertical + LogicalToDeviceUnits(2);
+                + list.Margin.Vertical + UiScale.Logical(this, 2);
         }
 
         Label Add(string label, Control control, int row)

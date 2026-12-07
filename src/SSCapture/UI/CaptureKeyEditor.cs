@@ -2,8 +2,11 @@ using SSCapture.Capture;
 
 namespace SSCapture.UI;
 
-internal sealed class CaptureKeyEditor : UserControl
+internal sealed class CaptureKeyEditor : UserControl, IScaledLayout
 {
+    private Action? refreshMetrics;
+    void IScaledLayout.RefreshLayoutMetrics() => refreshMetrics?.Invoke();
+
     private static readonly CaptureModifiers[] Modifiers =
         [CaptureModifiers.Ctrl, CaptureModifiers.Shift, CaptureModifiers.Alt, CaptureModifiers.Win];
     private readonly Dictionary<CaptureModifiers, ComboBox> commands = [];
@@ -102,6 +105,7 @@ internal sealed class CaptureKeyEditor : UserControl
             AddClick(MouseButtons.Middle, clickRow, "DragMiddle");
         }
         SizeRows(table);
+        refreshMetrics = () => SizeRows(table);
         table.FontChanged += (_, _) => SizeRows(table);
         table.DpiChangedAfterParent += (_, _) => SizeRows(table);
 
@@ -188,7 +192,7 @@ internal sealed class CaptureKeyEditor : UserControl
         }
         table.SuspendLayout();
         for (int row = 0; row < heights.Length; row++) table.RowStyles[row].Height = heights[row];
-        table.Padding = new Padding(0, 0, 0, table.LogicalToDeviceUnits(4));
+        table.Padding = new Padding(0, 0, 0, UiScale.Logical(table, 4));
         table.Height = heights.Sum() + table.Padding.Vertical;
         table.ResumeLayout();
     }

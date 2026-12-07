@@ -292,6 +292,8 @@ internal sealed class RegionManagerForm : BrandedForm
             TopLevel = false; FormBorderStyle = FormBorderStyle.None; MinimumSize = Size.Empty; Dock = DockStyle.Fill;
             AutoScroll = false; root.Dock = DockStyle.Fill; root.Padding = new Padding(4);
             root.RowStyles[2].Height = 0; footer.Visible = false;
+            // 出力プリセットと同じ高さの状態表示にし、ページを切り替えても一覧の下のボタンが同じ位置に並ぶようにする。
+            root.RowStyles[1].Height = SettingsEditorActions.Height;
             editor.ColumnStyles[0].Width = 184;
             body.ColumnStyles[0].Width = 25; body.ColumnStyles[1].Width = 75;
             CancelButton = null;

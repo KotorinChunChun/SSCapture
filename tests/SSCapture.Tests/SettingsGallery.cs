@@ -19,12 +19,14 @@ internal static partial class Program
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool PrintWindow(nint window, nint deviceContext, uint flags);
 
-    internal static int SettingsGallery(string outputDirectory)
+    internal static int SettingsGallery(string outputDirectory, int scalePercent = 100)
     {
         string output = Path.GetFullPath(outputDirectory);
         Directory.CreateDirectory(output);
         // 本体のProgram.ConfigureUiと同じ既定フォントで描く。最初のウィンドウを作る前に設定する。
-        Application.SetDefaultFont(new Font("Yu Gothic UI", 12F));
+        // --scale は100%の画面で他の表示倍率の文字の大きさと配置を再現する。docs/settings.md の画像は100%で撮る。
+        UiScale.Simulated = scalePercent / 100F;
+        Application.SetDefaultFont(new Font("Yu Gothic UI", 12F * UiScale.Simulated));
         DisplayTarget[] displays =
         [
             new(@"\\.\DISPLAY1", new Rectangle(0, 0, 1920, 1080), true, "モニター1"),

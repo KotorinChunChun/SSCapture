@@ -52,15 +52,25 @@ internal sealed partial class SettingsForm
             AddApplyButton(actions, page, readDraft, () => RestorePageDraft(page), isBasic: page.Text == "基本");
         else if (page == workShortcutPage)
         {
+            // 割り当ての「保存」は1行ずつ。「適用」は「直前の設定で再撮影」と全行の下書きをまとめて保存する。
+            var apply = MakeButton("適用", "ApplyPageSettings", ButtonRole.Primary);
+            apply.Margin = new Padding(0, 4, 8, 4);
+            actions.Controls.Add(apply);
+            apply.Click += (_, _) =>
+            {
+                if (CommitWorkingShortcuts(presetShortcutEditor.Rows, lastRecipeKey.Value,
+                    "PC作業中のショートカットを保存しました。") is { } saved)
+                    presetShortcutEditor.LoadSaved(saved, keepSelection: true);
+            };
             var revert = AddRevertButton(actions, () =>
             {
                 shortcutResetInputs = [];
                 shortcutResetOutput = null;
                 RefreshPresetShortcutChoices();
-                presetShortcutEditor.LoadRows(committed.PresetCaptureShortcuts ?? []);
+                presetShortcutEditor.LoadSaved(committed.PresetCaptureShortcuts ?? []);
                 lastRecipeKey.Value = committed.LastRecipeShortcut;
             });
-            void Refresh() => revert.Enabled = lastRecipeKey.Value != committed.LastRecipeShortcut ||
+            void Refresh() => apply.Enabled = revert.Enabled = lastRecipeKey.Value != committed.LastRecipeShortcut ||
                 !presetShortcutEditor.Rows.SequenceEqual(committed.PresetCaptureShortcuts ?? []);
             presetShortcutEditor.DraftChanged += (_, _) => Refresh();
             lastRecipeKey.ValueChanged += (_, _) => Refresh();
@@ -189,7 +199,7 @@ internal sealed partial class SettingsForm
 
     private void LoadNotificationDraft(AppSettings settings)
     {
-        notificationDisplay.SelectedIndex = (int)settings.NotificationDisplay;
+        LoadNotificationDisplays(settings.NotificationDisplay);
         notificationCorner.SelectedIndex = (int)settings.NotificationCorner;
         notificationDuration.Value = settings.NotificationDurationSeconds;
         holdNotification.Checked = settings.HoldNotificationWhileApproaching;
@@ -233,7 +243,7 @@ internal sealed partial class SettingsForm
                 shortcutResetInputs = withPresets.SavedRegions.ExceptBy(committed.SavedRegions.Select(preset => preset.Id), preset => preset.Id).ToArray();
                 shortcutResetOutput = withPresets.CapturePresets.ExceptBy(committed.CapturePresets.Select(preset => preset.Id), preset => preset.Id).SingleOrDefault();
                 RefreshPresetShortcutChoices();
-                presetShortcutEditor.LoadRows(rows);
+                presetShortcutEditor.LoadDraft(rows);
                 lastRecipeKey.Value = defaults.LastRecipeShortcut;
                 break;
             case FirstPointTab:

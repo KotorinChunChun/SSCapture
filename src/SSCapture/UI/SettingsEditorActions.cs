@@ -3,7 +3,11 @@ namespace SSCapture.UI;
 internal static class SettingsEditorActions
 {
     internal const int Height = 44;
-    internal const int PresetListWidth = 264;
+    internal const int ButtonWidth = 104;
+    internal const int ButtonHeight = 36;
+    internal const int ButtonGap = 8;
+    // プリセットの一覧は、下に並ぶ「追加」「複製」の2つのボタンと同じ幅にする。
+    internal const int PresetListWidth = ButtonWidth * 2 + ButtonGap;
     internal const int PresetListGap = 12;
     internal const string MakeDefaultText = "★既定にする";
 
@@ -16,8 +20,8 @@ internal static class SettingsEditorActions
             var button = buttons[index];
             button.AutoSize = false;
             button.Dock = DockStyle.None;
-            button.Size = new Size(104, 36);
-            button.Margin = new Padding(0, 4, index == buttons.Length - 1 ? 0 : 8, 4);
+            button.Size = new Size(ButtonWidth, ButtonHeight);
+            button.Margin = new Padding(0, 4, index == buttons.Length - 1 ? 0 : ButtonGap, 4);
         }
         row.Controls.AddRange(buttons);
         return row;

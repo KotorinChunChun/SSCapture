@@ -10,6 +10,8 @@ internal static partial class Program
     static partial void UiTests()
     {
         SettingsPageResetTests();
+        SettingsScaleTests();
+        SettingsRowSaveTests();
         Run("基本は指定の順序・項目名・ツールチップで、グリッド間隔とガイドを個別に保存する", () =>
         {
             AppSettings? saved = null;
@@ -246,7 +248,8 @@ internal static partial class Program
         {
             AppSettings? saved = null;
             using var form = new SettingsForm(new AppSettings { NotificationDisplay = NotificationDisplay.Display10,
-                NotificationDurationSeconds = 12, PlayCaptureSound = false }, value => { saved = value; return null; }, _ => { }, () => []);
+                NotificationDurationSeconds = 12, PlayCaptureSound = false }, value => { saved = value; return null; }, _ => { }, () => [],
+                listDisplays: () => Enumerable.Range(1, 10).Select(n => new DisplayTarget($@"\\.\DISPLAY{n}", new Rectangle(1920 * (n - 1), 0, 1920, 1080))).ToArray());
             var display = (ComboBox)form.Controls.Find("NotificationDisplay", true).Single();
             var corner = (ComboBox)form.Controls.Find("NotificationCorner", true).Single();
             var duration = (NumericUpDown)form.Controls.Find("NotificationDurationSeconds", true).Single();
@@ -306,7 +309,7 @@ internal static partial class Program
             ((CheckBox)form.Controls.Find("KeepHistory", true).Single()).Checked = false;
             ((HotkeyEditor)form.Controls.Find("LastRecipeShortcut", true).Single()).Value = "Ctrl+F11";
             ApplySettingsPage(form, "履歴");
-            CaptureCommandClick(form, "SavePresetCaptureShortcuts");
+            CaptureCommandClick(form.Controls.Find("WorkShortcutFooter", true).Single(), "ApplyPageSettings");
             Check(saved is not null, "設定未保存"); Equal(321, saved!.FixedWidth); Equal(123, saved.FixedHeight);
             Check(saved.IncludeCursor && !saved.KeepHistory, "チェック項目が反映されない");
             Equal(CaptureAnchor.BottomRight, saved.FixedCaptureAnchor);

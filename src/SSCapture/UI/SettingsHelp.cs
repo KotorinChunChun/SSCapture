@@ -22,14 +22,14 @@ internal static class SettingsHelp
         ["CaptureCommandIntent"] = "コマンドを生成できるのは静止画です。録画はトレイまたは録画ショートカットから開始します。",
         ["CaptureCommandMethod"] = "範囲選択は実行時に範囲を選びます。固定範囲では座標を指定し、入力プリセットに従う場合は登録した撮影方式を使います。",
         ["PresetCaptureShortcuts"] = "設定済みの組み合わせです。一覧で行を選ぶと「選択した割り当ての編集」に表示します。",
-        ["PresetCaptureShortcut"] = "選んだ組み合わせで静止画撮影または録画を開始するキーです。Windows キー・Ctrl・Alt・Shiftと最後のキーを選びます。",
+        ["PresetCaptureShortcut"] = "選んだ組み合わせで静止画撮影または録画を開始するキーです。Windows・Ctrl・Alt・Shiftと最後のキーを選びます。",
         ["ShortcutCaptureIntent"] = "静止画または録画を選びます。録画中に録画のキーを押すと停止します。",
         ["ShortcutInputPreset"] = "「既定を使う」は撮影時点の既定入力を使います。静止画で固定座標のプリセットを指定すると、その範囲をすぐに撮影します。",
         ["ShortcutOutputPreset"] = "このキーで撮影するときの出力です。「既定を使う」は撮影時点の既定出力を参照します。",
         ["AddPresetCaptureShortcut"] = "組み合わせの行を追加します。キーと入出力を選び、編集欄の「保存」で確定します。",
         ["DuplicatePresetCaptureShortcut"] = "選んだ行の撮影種別とプリセットを引き継ぎます。複製先には新しいキーを指定してください。",
-        ["SavePresetCaptureShortcuts"] = "PC作業中のショートカット割り当てを確定します。",
-        ["DeletePresetCaptureShortcut"] = "選んだ行を削除します。編集欄の「保存」でキーの登録解除が確定します。",
+        ["SavePresetCaptureShortcuts"] = "選んだ1行の割り当てだけを保存します。他の行の変更は下書きのまま残ります。まとめて保存するときはページ下の「適用」を使います。",
+        ["DeletePresetCaptureShortcut"] = "選んだ行を削除し、すぐに保存してキーの登録を解除します。まだ保存していない追加行は、保存せずに取り除きます。",
         ["OpenInputPresetShortcuts"] = "この入力を使うプリセット撮影の割り当てを開きます。",
         ["OpenOutputPresetShortcuts"] = "この出力を使うプリセット撮影の割り当てを開きます。",
         ["CaptureCommandInput"] = "撮影条件を使う入力プリセット。既定を選ぶとコマンド実行時の既定入力を使います。",
@@ -167,5 +167,5 @@ internal static class SettingsHelp
         return null;
     }
 
-    private const string ShortcutHelp = " Ctrl・Alt・Shift・Windows キーと最後のキーを選びます。最後のキーを「なし」にすると割当なしです。重複や利用できない組合せは保存時に通知します。Windowsや他のアプリが同じキーを使っている場合は動作が競合することがあります。";
+    private const string ShortcutHelp = " Ctrl・Alt・Shift・Windowsと最後のキーを選びます。最後のキーを「なし」にすると割当なしです。重複や利用できない組合せは保存時に通知します。Windowsや他のアプリが同じキーを使っている場合は動作が競合することがあります。";
 }

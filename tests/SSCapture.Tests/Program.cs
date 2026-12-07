@@ -40,6 +40,11 @@ internal static partial class Program
             NotificationUpgradeTests(); NotificationActionTests(); NotificationPresentationTests(); NotificationDragTests(); FeedbackTests(); CaptureTargetTests();
             Console.WriteLine($"RESULT: {passed} passed, {failed} failed"); return failed == 0 ? 0 : 1;
         }
+        if (args.SequenceEqual(["--settings-scale-tests"]))
+        {
+            SettingsScaleTests(); SettingsRowSaveTests();
+            Console.WriteLine($"RESULT: {passed} passed, {failed} failed"); return failed == 0 ? 0 : 1;
+        }
         if (args.SequenceEqual(["--optics-tests"]))
         {
             CaptureOpticsTests(); SnapTests(); RecipeTests();
@@ -123,6 +128,7 @@ internal static partial class Program
         if (args.Contains("--display-routing-smoke")) return DisplayRoutingSmoke();
         if (args.Contains("--workflow-ui-preview")) return WorkflowPreview(args[1]);
         if (args is ["--settings-gallery", var galleryOutput]) return SettingsGallery(galleryOutput);
+        if (args is ["--settings-gallery", var scaledOutput, "--scale", var percent]) return SettingsGallery(scaledOutput, int.Parse(percent));
         if (args is ["--capture-scene-gallery", var sceneOutput]) return CaptureSceneGallery(sceneOutput);
         if (args.Contains("--interactive-smoke")) return RunInteractiveSmoke();
         if (args.Contains("--feedback-native-smoke")) return RunFeedbackNativeSmoke();

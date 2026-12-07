@@ -93,7 +93,9 @@ internal sealed class ExternalEditor(Action<ProcessStartInfo>? start = null,
 
     private static void Start(ProcessStartInfo info)
     {
+        DateTime launchedAt = DateTime.Now;
         using var process = Process.Start(info) ?? throw new IOException("外部アプリのプロセスを開始できません。");
+        if (EditorWindowPlacement.IsPaint(info.FileName)) EditorWindowPlacement.Follow(process.Id, launchedAt);
     }
 }
 

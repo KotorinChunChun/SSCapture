@@ -197,16 +197,16 @@ internal static partial class Program
             migrated.Validate();
             Equal<string?>(null, migrated.PresetCaptureShortcuts!.Single(p => p.Key == "Win+Shift+T").OutputPresetId);
             Equal("initial-output-tsv", migrated.PresetCaptureShortcuts!.Single(p => p.Key == "Win+Shift+L").OutputPresetId);
-            using var editor = new PresetCaptureShortcutEditor(migrated.PresetCaptureShortcuts!, () => { });
+            using var editor = new PresetCaptureShortcutEditor(migrated.PresetCaptureShortcuts!, (rows, _) => rows);
             var warning = (Label)editor.Controls.Find("ShortcutConflict", true).Single();
             Equal(Color.DarkRed, warning.ForeColor);
             Equal("", warning.Text);
             var key = (HotkeyEditor)editor.Controls.Find("PresetCaptureShortcut", true).Single();
-            editor.LoadRows([new("Win+Shift+S")]);
+            editor.LoadSaved([new("Win+Shift+S")]);
             Equal("", warning.Text);
             editor.SetAdobePhotosDetected(true);
             Equal("競合しています", warning.Text);
-            editor.LoadRows([new("Win+Shift+L")]);
+            editor.LoadSaved([new("Win+Shift+L")]);
             Equal("", warning.Text); Equal("Win+Shift+L", key.Value);
         });
         Run("OCR標準名を移行し、独自名・同名の自作項目・ショートカットを保持", () =>

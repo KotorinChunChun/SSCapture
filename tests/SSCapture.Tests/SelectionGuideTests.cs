@@ -133,7 +133,7 @@ internal static partial class Program
         });
         Run("キーの表示を日本語化しても保存識別子は変わらない", () =>
         {
-            Equal("Windows キー＋Shift＋S", KeyDisplay.Binding("Win+Shift+S"));
+            Equal("Windows＋Shift＋S", KeyDisplay.Binding("Win+Shift+S"));
             Equal("←（左）", KeyDisplay.Binding("Left"));
             Equal("テンキー 1", KeyDisplay.Binding("NumPad1"));
             Equal("無変換", KeyDisplay.Binding("IMENonconvert"));
@@ -144,15 +144,15 @@ internal static partial class Program
             using var guide = new SelectionGuideForm(new(0, 0, 1280, 720), CaptureIntent.Screenshot, () => { },
                 mouse: new(BeforeRightAction: CaptureClickAction.None, DragRightAction: CaptureClickAction.None), canCrossMonitors: true);
             string Read() => guide.Controls["SelectionHelp"]!.Text;
-            Check(Read().Contains("Windows キーを押しながら") && Read().Contains("Ctrlを押しながら　コントロールを選択"), "押している間の案内がない");
+            Check(Read().Contains("Windowsを押しながら") && Read().Contains("Ctrlを押しながら　コントロールを選択"), "押している間の案内がない");
             Check(!Read().Contains("右クリック") && !Read().Contains("起点を中心"), "無効または別段階の操作を案内");
             _ = guide.Handle;
             guide.Location = new Point(-900, 100);
             Point moved = guide.Location;
             guide.UpdateOperations(true, true);
             Equal(moved, guide.Location);
-            foreach (string match in new[] { "Windows キー　縦横比を固定", "Ctrl　起点を中心にする", "Ctrl＋Shift　中心基準＋比率固定",
-                "Windows キー＋Alt　一時グリッドスナップ", "Esc　選択だけ中断" })
+            foreach (string match in new[] { "Windows　縦横比を固定", "Ctrl　起点を中心にする", "Ctrl＋Shift　中心基準＋比率固定",
+                "Windows＋Alt　一時グリッドスナップ", "Esc　選択だけ中断" })
                 Check(Read().Contains(match), "ドラッグ中の操作がない: " + match);
             Check(!Read().Contains("右クリック") && !Read().Contains("短押し"), "ドラッグ中に別段階の操作を案内");
             guide.UpdateOperations(true, true, "各辺 +2 px");

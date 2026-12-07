@@ -5,6 +5,10 @@ namespace SSCapture.UI;
 internal sealed class PresetCaptureShortcutEditor : UserControl
 {
     private readonly List<PresetCaptureShortcut> rows;
+    // 保存済みの割り当てと、編集中の各行が対応する保存済みの行の位置（未保存の追加行は-1）。
+    private PresetCaptureShortcut[] saved;
+    private readonly List<int> origins;
+    private readonly Func<PresetCaptureShortcut[], string, PresetCaptureShortcut[]?> commit;
     private readonly DataGridView list = new()
     {
         Name = "PresetCaptureShortcuts", Dock = DockStyle.Fill, ReadOnly = true, RowHeadersVisible = false,
@@ -29,10 +33,15 @@ internal sealed class PresetCaptureShortcutEditor : UserControl
     private int selected = -1;
     private string? initialInput, initialOutput;
 
-    internal PresetCaptureShortcutEditor(PresetCaptureShortcut[] shortcuts, Action save)
+    // commitは保存する割り当ての一覧全体と完了時の案内を受け取り、保存できたときは保存後の一覧を、できなかったときはnullを返す。
+    internal PresetCaptureShortcutEditor(PresetCaptureShortcut[] shortcuts,
+        Func<PresetCaptureShortcut[], string, PresetCaptureShortcut[]?> commit)
     {
         Dock = DockStyle.Fill;
+        this.commit = commit;
         rows = shortcuts.ToList();
+        saved = shortcuts.ToArray();
+        origins = Enumerable.Range(0, rows.Count).ToList();
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -76,13 +85,8 @@ internal sealed class PresetCaptureShortcutEditor : UserControl
         {
             if (selected >= 0) AddDraft(rows[selected] with { Key = "" });
         });
-        var store = SettingsEditorActions.CreateButton("保存", "SavePresetCaptureShortcuts", save, ButtonRole.Primary);
-        remove = SettingsEditorActions.CreateButton("削除", "DeletePresetCaptureShortcut", () =>
-        {
-            if (selected < 0) return;
-            rows.RemoveAt(selected);
-            RefreshRows(Math.Min(selected, rows.Count - 1));
-        }, ButtonRole.Danger);
+        var store = SettingsEditorActions.CreateButton("保存", "SavePresetCaptureShortcuts", SaveSelected, ButtonRole.Primary);
+        remove = SettingsEditorActions.CreateButton("削除", "DeletePresetCaptureShortcut", DeleteSelected, ButtonRole.Danger);
         var buttons = SettingsEditorActions.CreateRow("ShortcutAssignmentActions", add, duplicate, store, remove);
         fields.Controls.Add(buttons, 0, 4);
         fields.SetColumnSpan(buttons, 3);
@@ -101,6 +105,7 @@ internal sealed class PresetCaptureShortcutEditor : UserControl
     private void AddDraft(PresetCaptureShortcut row)
     {
         rows.Add(row);
+        origins.Add(-1);
         RefreshRows(rows.Count - 1);
         key.SelectNextControl(null, true, true, true, false);
     }
@@ -115,11 +120,63 @@ internal sealed class PresetCaptureShortcutEditor : UserControl
         ShowConflict();
     }
 
-    internal void LoadRows(PresetCaptureShortcut[] replacements)
+    // 保存済みの割り当てを読み込み直す。編集中の変更は破棄する。
+    internal void LoadSaved(PresetCaptureShortcut[] committed, bool keepSelection = false)
+    {
+        int index = selected;
+        saved = committed.ToArray();
+        rows.Clear();
+        rows.AddRange(committed);
+        origins.Clear();
+        origins.AddRange(Enumerable.Range(0, rows.Count));
+        RefreshRows(keepSelection && index >= 0 && index < rows.Count ? index : rows.Count > 0 ? 0 : -1);
+    }
+
+    // 初期設定などの下書きを読み込む。保存済みの行との対応はなく、ページの「適用」でまとめて保存する。
+    internal void LoadDraft(PresetCaptureShortcut[] replacements)
     {
         rows.Clear();
         rows.AddRange(replacements);
+        origins.Clear();
+        origins.AddRange(Enumerable.Repeat(-1, rows.Count));
         RefreshRows(rows.Count > 0 ? 0 : -1);
+    }
+
+    // 選択した1行の変更だけを保存する。他の行の編集中の変更や未保存の追加行は保存しない。
+    private void SaveSelected()
+    {
+        if (selected < 0) return;
+        int origin = origins[selected];
+        var candidate = saved.ToList();
+        if (origin >= 0) candidate[origin] = rows[selected];
+        else candidate.Add(rows[selected]);
+        if (commit([.. candidate], "選択したショートカットを保存しました。") is not { } result) return;
+        int index = origin >= 0 ? origin : candidate.Count - 1;
+        saved = result;
+        if (index < result.Length)
+        {
+            origins[selected] = index;
+            rows[selected] = result[index];
+        }
+        RefreshRows(selected);
+    }
+
+    // 選択した1行を削除する。保存済みの行は保存済みの一覧からもすぐに削除し、他の行の編集中の変更は残す。
+    private void DeleteSelected()
+    {
+        if (selected < 0) return;
+        int origin = origins[selected];
+        if (origin >= 0)
+        {
+            var candidate = saved.Where((_, index) => index != origin).ToArray();
+            if (commit(candidate, "選択したショートカットを削除しました。") is not { } result) return;
+            saved = result;
+            for (int index = 0; index < origins.Count; index++)
+                if (origins[index] > origin) origins[index]--;
+        }
+        rows.RemoveAt(selected);
+        origins.RemoveAt(selected);
+        RefreshRows(Math.Min(selected, rows.Count - 1));
     }
 
     internal void RefreshPresets(SavedRegion[] inputPresets, CapturePreset[] outputPresets)

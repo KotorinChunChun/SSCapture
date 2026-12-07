@@ -2,8 +2,11 @@ using SSCapture.Services;
 
 namespace SSCapture.UI;
 
-internal sealed class CaptureCommandControl : UserControl
+internal sealed class CaptureCommandControl : UserControl, IScaledLayout
 {
+    private Action? refreshMetrics;
+    void IScaledLayout.RefreshLayoutMetrics() => refreshMetrics?.Invoke();
+
     private sealed record PresetChoice(string? Id, string Name)
     {
         public override string ToString() => Name;
@@ -66,11 +69,12 @@ internal sealed class CaptureCommandControl : UserControl
         layout.Controls.Add(command, 0, 12); layout.SetColumnSpan(command, 2);
         void AlignLabels()
         {
-            int width = LogicalToDeviceUnits(172);
+            int width = UiScale.Logical(this, 172);
             layout.ColumnStyles[0].Width = width;
             schedule.AlignLabelColumn(width);
         }
         AlignLabels();
+        refreshMetrics = AlignLabels;
         DpiChangedAfterParent += (_, _) => AlignLabels();
         Controls.Add(layout);
         ButtonTheme.Apply(generate, ButtonRole.Primary);

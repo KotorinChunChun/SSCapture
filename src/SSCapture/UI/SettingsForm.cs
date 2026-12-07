@@ -32,6 +32,7 @@ internal sealed partial class SettingsForm : BrandedForm
     private readonly Func<string?>? restartAsAdministrator;
     private readonly Func<Task<string?>>? resetAllSettings;
     private readonly Func<IReadOnlyList<ActiveCaptureMonitor>> listMonitors;
+    private readonly Func<IReadOnlyList<DisplayTarget>> listDisplays;
     private readonly CapturePresetEditor presetEditor;
     private readonly PresetCaptureShortcutEditor presetShortcutEditor;
     private readonly TabControl shortcutTabs;
@@ -69,6 +70,7 @@ internal sealed partial class SettingsForm : BrandedForm
         this.restartAsAdministrator = restartAsAdministrator;
         this.resetAllSettings = resetAllSettings;
         this.listMonitors = listMonitors ?? MonitorCaptureTarget.ReadDisplays;
+        this.listDisplays = listDisplays ?? InstantCapture.ReadDisplays;
         this.now = now ?? (() => DateTimeOffset.Now);
         Name = "SettingsForm";
         MinimizeBox = false;
@@ -82,7 +84,7 @@ internal sealed partial class SettingsForm : BrandedForm
         StartPosition = FormStartPosition.CenterScreen;
         var layout = new TableLayoutPanel { Name = "SettingsLayout", Dock = DockStyle.Fill, Padding = new Padding(12), ColumnCount = 1, RowCount = 3 };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        foreach (float height in new[] { 0f, 96f, 38f }) layout.RowStyles.Add(new RowStyle(height == 0 ? SizeType.Percent : SizeType.Absolute, height == 0 ? 100 : height));
+        foreach (float height in new[] { 0f, StatusHeight, 38f }) layout.RowStyles.Add(new RowStyle(height == 0 ? SizeType.Percent : SizeType.Absolute, height == 0 ? 100 : height));
         Controls.Add(layout);
         var tabs = new TabControl { Name = "SettingsTabs", Dock = DockStyle.Fill, Margin = Padding.Empty };
         var categoryBody = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
@@ -138,7 +140,8 @@ internal sealed partial class SettingsForm : BrandedForm
         keys.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
         keys.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         lastRecipeKey = KeyField(keys, "直前の設定で再撮影", "LastRecipeShortcut", settings.LastRecipeShortcut, 0);
-        presetShortcutEditor = new PresetCaptureShortcutEditor(settings.PresetCaptureShortcuts ?? [], SaveWorkingShortcuts);
+        presetShortcutEditor = new PresetCaptureShortcutEditor(settings.PresetCaptureShortcuts ?? [],
+            (rows, message) => CommitWorkingShortcuts(rows, committed.LastRecipeShortcut, message));
         keys.Controls.Add(presetShortcutEditor, 0, 1);
         keys.SetColumnSpan(presetShortcutEditor, 2);
         captureBeforeKeys = new CaptureKeyEditor(settings.CaptureBeforeKeys, settings.CaptureMouse, beforeSelection: true);
@@ -206,8 +209,7 @@ internal sealed partial class SettingsForm : BrandedForm
         for (int row = 0; row < 7; row++) notifications.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
         notifications.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         notificationDisplay = Combo(notifications, "表示先", "NotificationDisplay", 0);
-        foreach (var display in Enum.GetValues<NotificationDisplay>()) notificationDisplay.Items.Add(new NotificationDisplayItem(display));
-        notificationDisplay.SelectedIndex = (int)settings.NotificationDisplay;
+        LoadNotificationDisplays(settings.NotificationDisplay);
         notificationCorner = Combo(notifications, "表示位置", "NotificationCorner", 1);
         foreach (var corner in Enum.GetValues<NotificationCorner>()) notificationCorner.Items.Add(new CornerItem(corner));
         notificationCorner.SelectedIndex = (int)settings.NotificationCorner;
@@ -446,6 +448,12 @@ internal sealed partial class SettingsForm : BrandedForm
                 e.Cancel = presetEditor.Error is not null;
             }
         };
+        // 寸法は100%（96dpi）の値で書いている。組み立てた後に表示倍率に合わせて1回だけ拡大し、
+        // 文字の大きさから計算する寸法とページのスクロール範囲を計算し直す。
+        AutoScaleDimensions = UiScale.DesignDimensions;
+        PerformAutoScale();
+        UiScale.RefreshMetrics(this);
+        foreach (var scroll in Controls.Find("PageScroll", true).OfType<ScrollableControl>()) FitPageScroll(scroll);
         Shown += (_, _) => { var work = Screen.FromControl(this).WorkingArea; MinimumSize = new Size(Math.Min(MinimumSize.Width, work.Width), Math.Min(MinimumSize.Height, work.Height)); if (Width > work.Width || Height > work.Height) Bounds = new Rectangle(work.Location, new Size(Math.Min(Width, work.Width), Math.Min(Height, work.Height))); };
     }
 
@@ -529,9 +537,10 @@ internal sealed partial class SettingsForm : BrandedForm
         if (disposing) { statusTimer.Dispose(); settingTips.Dispose(); }
         base.Dispose(disposing);
     }
-    private void SaveWorkingShortcuts()
+    // PC作業中のショートカットを保存する。保存できたときは保存後の割り当てを返す。
+    // 初期設定に戻した下書きが追加した入力・出力プリセットは、保存する行が参照するものだけを一緒に保存する。
+    private PresetCaptureShortcut[]? CommitWorkingShortcuts(PresetCaptureShortcut[] rows, string lastRecipe, string message)
     {
-        var rows = presetShortcutEditor.Rows;
         var addedInputs = shortcutResetInputs.Where(input => rows.Any(row => row.InputPresetId == input.Id) &&
             committed.SavedRegions.All(preset => preset.Id != input.Id)).ToArray();
         var addedOutput = shortcutResetOutput is { } output && rows.Any(row => row.OutputPresetId == output.Id)
@@ -539,7 +548,7 @@ internal sealed partial class SettingsForm : BrandedForm
         var error = CommitEditorSettings(committed with
         {
             PresetCaptureShortcuts = rows,
-            LastRecipeShortcut = lastRecipeKey.Value,
+            LastRecipeShortcut = lastRecipe,
             SavedRegions = addedInputs.Length == 0 ? committed.SavedRegions : [.. committed.SavedRegions, .. addedInputs],
             CapturePresets = addedOutput is null ? committed.CapturePresets : [.. committed.CapturePresets, addedOutput]
         });
@@ -552,7 +561,8 @@ internal sealed partial class SettingsForm : BrandedForm
                 presetEditor.LoadPresets(committed.CapturePresets, committed.CapturePresets.Single(preset => preset.IsDefault).Id);
             RefreshPresetShortcutChoices();
         }
-        SetStatus(error ?? "PC作業中のショートカットを保存しました。", error is not null);
+        SetStatus(error ?? message, error is not null);
+        return error is null ? committed.PresetCaptureShortcuts ?? [] : null;
     }
 
     private string? CommitExternalApplications(CaptureIntent intent, ExternalApplication[] apps, string id) =>
@@ -760,7 +770,8 @@ internal sealed partial class SettingsForm : BrandedForm
     {
         if (WindowState == FormWindowState.Minimized || ClientSize.IsEmpty) return;
         Size margin = ClientSize - scroll.Size;
-        var minimum = new Size(Math.Max(0, DesignClientSize.Width - margin.Width), Math.Max(0, DesignClientSize.Height - margin.Height));
+        var design = new Size(UiScale.Logical(this, DesignClientSize.Width), UiScale.Logical(this, DesignClientSize.Height));
+        var minimum = new Size(Math.Max(0, design.Width - margin.Width), Math.Max(0, design.Height - margin.Height));
         if (scroll.AutoScrollMinSize != minimum) scroll.AutoScrollMinSize = minimum;
     }
 
@@ -813,13 +824,43 @@ internal sealed partial class SettingsForm : BrandedForm
     {
         public override string ToString() => Value.Label();
     }
-    private sealed record NotificationDisplayItem(NotificationDisplay Value)
+    private sealed record NotificationDisplayItem(NotificationDisplay Value, bool Connected = true)
     {
         public override string ToString() => Value switch
         {
             Services.NotificationDisplay.Main => "メイン画面",
             Services.NotificationDisplay.Captured => "撮影した画面",
-            _ => $"DISPLAY{(int)Value - (int)Services.NotificationDisplay.Display1 + 1}"
+            _ => $"DISPLAY{(int)Value - (int)Services.NotificationDisplay.Display1 + 1}" + (Connected ? "" : "（未接続）")
         };
+    }
+
+    // 下部のメッセージ欄の高さ（3行分。文字の高さ22×3と上下の余白12）。長い文はスクロールで読む。
+    // 2行分では、保存先・送り先を含む複数行の結果を読む既存の要件（3行以上）を満たせないため3行にする。
+    internal const float StatusHeight = 78f;
+
+    // 通知の表示先は「メイン画面」「撮影した画面」と、接続中のモニターだけを並べる。
+    // 保存済みの表示先が今は接続されていないときは「（未接続）」を付けて残し、設定を黙って変えない。
+    internal static NotificationDisplay[] NotificationDisplayChoices(IEnumerable<DisplayTarget> displays) =>
+        [Services.NotificationDisplay.Main, Services.NotificationDisplay.Captured, .. displays
+            .Select(display => NotificationDisplayOf(display.DeviceName)).OfType<NotificationDisplay>().Distinct().Order()];
+
+    private static NotificationDisplay? NotificationDisplayOf(string deviceName)
+    {
+        const string prefix = @"\\.\DISPLAY";
+        if (!deviceName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+            || !int.TryParse(deviceName.AsSpan(prefix.Length), System.Globalization.NumberStyles.None, null, out int number)) return null;
+        var value = Services.NotificationDisplay.Display1 + (number - 1);
+        return number >= 1 && Enum.IsDefined(value) ? value : null;
+    }
+
+    private void LoadNotificationDisplays(NotificationDisplay selected)
+    {
+        NotificationDisplay[] choices;
+        try { choices = NotificationDisplayChoices(listDisplays()); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { choices = NotificationDisplayChoices([]); }
+        notificationDisplay.Items.Clear();
+        foreach (var display in choices) notificationDisplay.Items.Add(new NotificationDisplayItem(display));
+        if (!choices.Contains(selected)) notificationDisplay.Items.Add(new NotificationDisplayItem(selected, Connected: false));
+        notificationDisplay.SelectedItem = notificationDisplay.Items.Cast<NotificationDisplayItem>().First(item => item.Value == selected);
     }
 }
