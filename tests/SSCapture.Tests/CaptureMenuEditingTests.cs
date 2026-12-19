@@ -203,9 +203,33 @@ internal static partial class Program
                 Check(!menu.Items.OfType<ToolStripControlHost>().Any() && menu.AllCommands.All(item => !item.DropDownItems.OfType<ToolStripControlHost>().Any()), "入力ホストがある");
                 Check(!menu.AllCommands.Any(item => item.Name is "FixedSizeMenu" or "CapturePrecisionMenu" or "OutputDetailsMenu"), "旧入力フォームの入口が残る");
                 Equal("今回だけ入力を変更", menu.Command("CaptureRangeGroup").Text);
-                Equal("今回だけ出力を変更", menu.Command("CaptureOutputGroup").Text);
+                Equal("今回だけ出力を変更（保存）", menu.Command("CaptureOutputGroup").Text);
             }
             finally { session.Cancel(); }
+        });
+        Run("出力先の要約は切替・全解除・アプリ変更・復元に追従する", () =>
+        {
+            var app = SnapshotFixtureSettings().ImageEditors[0] with { Name = "PPPaint" };
+            using var menu = new CaptureContextMenu(OutputDestination.File, _ => { }, () => { }, () => { },
+                applications: [app, app with { Id = "other", Name = "A&B" }], selectedApplication: app.Id, changeApplication: _ => { });
+            var parent = menu.Command("CaptureOutputGroup");
+            var normal = parent.ForeColor;
+            menu.Command("DestinationFile").PerformClick();
+            Equal("今回だけ出力を変更（出力なし）", parent.Text);
+            if (!SystemInformation.HighContrast) Equal(Color.Firebrick, parent.ForeColor);
+            menu.Command("DestinationClipboard").PerformClick();
+            Equal(normal, parent.ForeColor);
+            Equal("今回だけ出力を変更（コピー）", parent.Text);
+            menu.SetDestination(OutputDestination.File | OutputDestination.ExternalApp);
+            Equal("今回だけ出力を変更（保存＋PPPaint）", parent.Text);
+            menu.Command("other").PerformClick();
+            Equal("今回だけ出力を変更（保存＋A&&B）", parent.Text);
+            menu.SetApplication("");
+            Equal("今回だけ出力を変更（保存＋外部アプリ）", parent.Text);
+            menu.SetDestination(OutputDestination.Pinned | OutputDestination.SettingsJson);
+            Equal("今回だけ出力を変更（ピン留め＋設定JSON）", parent.Text);
+            menu.SetDestination(OutputDestination.File);
+            Equal("今回だけ出力を変更（保存）", parent.Text);
         });
         Run("末端コマンドの適用は親子ポップアップをすべて閉じて選択を続行", () =>
         {

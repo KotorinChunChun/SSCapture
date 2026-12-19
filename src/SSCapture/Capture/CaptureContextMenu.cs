@@ -23,6 +23,8 @@ internal sealed class CaptureContextMenu : ContextMenuStrip
     private readonly Dictionary<CaptureMetadataMode, ToolStripMenuItem> metadata = [];
     private readonly ToolStripMenuItem? windowSource, visibleWindow, isolatedWindow;
     private OutputDestination currentDestination;
+    private readonly ToolStripMenuItem output;
+    private string? applicationName;
     private bool dispatchingCommand;
     private CaptureMode currentMode;
     private ToolStripMenuItem? selectionMethod, selectDrag, selectTwoClicks, selectTwoClicksAdjust, magnifier, sharePresentation;
@@ -72,7 +74,7 @@ internal sealed class CaptureContextMenu : ContextMenuStrip
         }
         Items.Add(new ToolStripSeparator());
         var range = Menu("今回だけ入力を変更", "CaptureRangeGroup", Items);
-        var output = Menu("今回だけ出力を変更", "CaptureOutputGroup", Items);
+        output = Menu("今回だけ出力を変更", "CaptureOutputGroup", Items);
         var operation = Menu("表示・操作", "CaptureOperationGroup", Items);
         if (restartAfterDelay is not null)
         {
@@ -296,14 +298,49 @@ internal sealed class CaptureContextMenu : ContextMenuStrip
         Command("ClientWindowArea").Checked = clientOnly;
     }
     internal void SetApplication(string id)
-    { var menu = AllCommands.FirstOrDefault(i => i.Name == "ExternalApplicationMenu"); if (menu is not null) foreach (var item in menu.DropDownItems.OfType<ToolStripMenuItem>()) item.Checked = item.Name == id; }
+    {
+        applicationName = null;
+        var menu = AllCommands.FirstOrDefault(i => i.Name == "ExternalApplicationMenu");
+        if (menu is not null)
+            foreach (var item in menu.DropDownItems.OfType<ToolStripMenuItem>())
+            {
+                item.Checked = item.Name == id;
+                if (item.Checked) applicationName = item.Text;
+            }
+        UpdateOutputLabel();
+    }
+
+    private void UpdateOutputLabel()
+    {
+        List<string> names = [];
+        if (currentDestination.HasFlag(OutputDestination.Clipboard)) names.Add("コピー");
+        if (currentDestination.HasFlag(OutputDestination.File)) names.Add("保存");
+        if (currentDestination.HasFlag(OutputDestination.ExternalApp))
+        {
+            string name = string.IsNullOrWhiteSpace(applicationName) ? "外部アプリ" : applicationName;
+            var text = new System.Globalization.StringInfo(name);
+            if (text.LengthInTextElements > 16) name = text.SubstringByTextElements(0, 15) + "…";
+            names.Add(name.Replace("&", "&&"));
+        }
+        if (currentDestination.HasFlag(OutputDestination.Pinned)) names.Add("ピン留め");
+        if (currentDestination.HasFlag(OutputDestination.SettingsJson)) names.Add("設定JSON");
+        string summary = names.Count == 0 ? "出力なし" : string.Join("＋", names);
+        output.Text = $"今回だけ出力を変更（{summary}）";
+        output.ForeColor = names.Count == 0 && !SystemInformation.HighContrast ? Color.Firebrick : Color.Empty;
+    }
     internal void SetGrid(bool enabled) { var item = AllCommands.FirstOrDefault(i => i.Name == "Grid20"); if (item is not null) item.Checked = enabled; }
     internal void SetGuide(bool enabled) { var item = AllCommands.FirstOrDefault(i => i.Name == "ShowSelectionGuide"); if (item is not null) item.Checked = enabled; }
     internal void SetRatio(CaptureAspectRatio ratio) { foreach (var pair in ratios) pair.Value.Checked = pair.Key == ratio; }
     internal void SetPadding(int pixels)
     { foreach (var pair in paddings) pair.Value.Checked = pair.Key == pixels; var parent = AllCommands.FirstOrDefault(i => i.Name == "ScreenshotPaddingMenu"); if (parent is not null) parent.Text = $"外側に余白を追加（{pixels}px）"; }
     internal void SetDestination(OutputDestination selected)
-    { currentDestination = selected; foreach (var pair in destinations) pair.Value.Checked = selected.HasFlag(pair.Key); var item = AllCommands.FirstOrDefault(i => i.Name == "MetadataModeMenu"); if (item is not null) item.Enabled = selected.HasFlag(OutputDestination.File); }
+    {
+        currentDestination = selected;
+        foreach (var pair in destinations) pair.Value.Checked = selected.HasFlag(pair.Key);
+        var item = AllCommands.FirstOrDefault(i => i.Name == "MetadataModeMenu");
+        if (item is not null) item.Enabled = selected.HasFlag(OutputDestination.File);
+        UpdateOutputLabel();
+    }
     internal void UpdateEditing(AppSettings settings, Size size, CaptureAnchor anchor, bool limited)
     {
         foreach (var pair in anchors) pair.Value.Checked = pair.Key == anchor;
