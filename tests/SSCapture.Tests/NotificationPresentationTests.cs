@@ -6,7 +6,25 @@ internal static partial class Program
 {
     private static void NotificationPresentationTests()
     {
-        Run("通知判断の文言と失敗状態は元結果と等価で旧クリック設定に依存しない", () =>
+        Run("一部失敗の通知だけ失敗を先に示し、元の結果文と成功済みの内容は保持する", () =>
+        {
+            var settings = new AppSettings();
+            var result = new CaptureDelivery(CaptureIntent.Screenshot, OutputDestination.Clipboard, OutputDestination.File);
+            var view = NotificationPresentation.Create(result, settings, false);
+            Equal("ファイル保存に失敗", view.Heading);
+            Equal("保存できませんでした" + Environment.NewLine + "コピーが完了しました", view.Message);
+            Equal("コピーが完了しました" + Environment.NewLine + "保存できませんでした", result.Message);
+            var many = result with { Failed = OutputDestination.File | OutputDestination.ExternalApp };
+            var multiple = NotificationPresentation.Create(many, settings, false);
+            Equal("ファイル保存など2件に失敗", multiple.Heading);
+            Equal(string.Join(Environment.NewLine, "保存できませんでした", "外部アプリへ送れませんでした", "コピーが完了しました"), multiple.Message);
+            var saved = result with { Completed = OutputDestination.File, Failed = OutputDestination.None };
+            Equal("撮影情報JSONの保存に失敗", NotificationPresentation.Create(saved with { MetadataFailed = true }, settings, false).Heading);
+            Equal("フォルダ表示に失敗", NotificationPresentation.Create(saved with { FolderOpenFailed = true }, settings, false).Heading);
+            Equal<string?>(null, NotificationPresentation.Create(saved, settings, false).Heading);
+            Equal("出力に失敗", NotificationPresentation.Create(result with { Completed = OutputDestination.None }, settings, false).Heading);
+        });
+        Run("通知判断は全ての成否を保ち、旧クリック設定に依存しない", () =>
         {
             var settings = SnapshotFixtureSettings() with { NotificationApplicationId = "image" };
             foreach (CaptureIntent intent in Enum.GetValues<CaptureIntent>())
@@ -15,7 +33,9 @@ internal static partial class Program
                 var result = new CaptureDelivery(intent, (OutputDestination)mask, (OutputDestination)(7 ^ mask), FolderOpenFailed: true,
                     SavedPath: "C:\\非表示の保存先\\画像.png", CaptureBounds: new(-1200, -100, 100, 50), MetadataFailed: true, CaptureSettings: settings);
                 var expected = NotificationPresentation.Create(result, settings, false);
-                Equal(result.Message, expected.Message); Equal(result.HasFailure, expected.HasFailure);
+                string[] Lines(string text) => text.Split(Environment.NewLine).Order().ToArray();
+                Check(Lines(result.Message).SequenceEqual(Lines(expected.Message)), "表示する結果の欠落または重複");
+                Equal(result.HasFailure, expected.HasFailure);
                 Check(!expected.Message.Contains("非表示の保存先"), "通知へ保存パスが混入");
                 foreach (var oldAction in Enum.GetValues<NotificationClickAction>())
                     Equal(expected, NotificationPresentation.Create(result, settings with { NotificationClickAction = oldAction }, false));

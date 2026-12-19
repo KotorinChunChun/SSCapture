@@ -326,9 +326,9 @@ internal static partial class Program
             int retries = 0;
             feedback.Notify(new(CaptureIntent.Screenshot, OutputDestination.Clipboard | OutputDestination.File,
                 OutputDestination.ExternalApp, SavedPath: "saved.png", CaptureDescription: "640×360px"), settings, () => retries++);
-            Equal("一部の出力に失敗", toast.Actions!.Heading);
+            Equal("外部アプリへの送信に失敗", toast.Actions!.Heading);
             var retry = toast.Actions.Retry!;
-            Check(toast.Message.StartsWith("640×360pxをコピー・保存しました") && toast.Message.LastIndexOf("640×360px") == 0, "寸法が重複");
+            Equal("外部アプリへ送れませんでした" + Environment.NewLine + "640×360pxをコピー・保存しました", toast.Message);
             feedback.Notify(new(CaptureIntent.Recording, OutputDestination.File, OutputDestination.None), settings);
             retry();
             Equal(0, retries);
@@ -340,7 +340,7 @@ internal static partial class Program
             Check(feedback.CanShowPreviousScreenshot(settings), "前回の静止画があっても項目を無効化した");
             feedback.ShowPreviousScreenshot(settings);
             Equal("前回の撮影結果", toast.Actions!.Heading);
-            Check(toast.Message.StartsWith("640×360px") && !toast.Actions.HasInteractiveSurface, "参考表示が前回の静止画結果と一致しない");
+            Check(toast.Message.StartsWith("外部アプリへ送れませんでした") && toast.Message.Contains("640×360px") && !toast.Actions.HasInteractiveSurface, "参考表示が前回の静止画結果と一致しない");
             Equal(2, sound.Requests);
         });
 

@@ -177,8 +177,7 @@ internal sealed class CaptureFeedback : IDisposable
                     or InvalidOperationException or System.Runtime.InteropServices.ExternalException)
                 { /* 消失・不正ファイルのプレビューは省略し、成功済みの出力結果を維持する。 */ }
             }
-            string? heading = reference ? "前回の撮影結果" : !result.HasFailure ? null
-                : result.HasSuccess ? "一部の出力に失敗" : "出力に失敗";
+            string? heading = reference ? "前回の撮影結果" : presentation.Heading;
             NotificationEditorChoice[]? editorChoices = thumbnail is null ? null :
                 NotificationPresentation.ScreenshotEditors(settings, editor)
                     .Select(candidate => new NotificationEditorChoice(candidate.Name, () => OpenApplication(serial, result, candidate))).ToArray();
