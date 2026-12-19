@@ -9,6 +9,69 @@ internal static partial class Program
 {
     static partial void HistoryUiTests()
     {
+        Run("履歴の保存ファイル操作は復元・移動・消失と選択変更を区別し再コピーを保つ", () => WithServiceDirectory(directory =>
+        {
+            string path = Path.Combine(directory, "画像 1,2.png");
+            string moved = Path.Combine(directory, "移動先.png");
+            using var bitmap = new Bitmap(4, 3);
+            bitmap.Save(path, ImageFormat.Png);
+            var storage = new CaptureHistoryStorage(Path.Combine(directory, "履歴"));
+            using (var original = new CaptureHistory(storage: storage))
+            {
+                original.Configure(true, 0, true);
+                original.Add(bitmap, path, DateTimeOffset.Now.AddSeconds(-1));
+                original.Add(bitmap, null, DateTimeOffset.Now);
+            }
+            using var history = new CaptureHistory(storage: storage);
+            history.Configure(true, 0, true, restore: true);
+            var calls = new List<string>();
+            using var form = new HistoryForm(history, _ => Task.FromResult("コピー"), () => [], (_, _) => Task.FromResult("編集"),
+                revealFile: file => calls.Add("表示 " + file), copyPath: file => calls.Add("コピー " + file));
+            var list = (ListBox)form.Controls.Find("HistoryEntries", true).Single();
+            var menu = list.ContextMenuStrip!;
+            var reveal = menu.Items["HistoryRevealFile"]!;
+            var copy = menu.Items["HistoryCopyPath"]!;
+            Check(list.Items[0]!.ToString()!.Contains("履歴のみ") && list.Items[1]!.ToString()!.Contains("画像ファイル保存済み"), "履歴の保存表示が不正");
+            Check(Open() && !copy.Enabled && !reveal.Enabled, "履歴のみで操作が有効");
+            list.SetSelected(1, true);
+            Check(!Open(), "複数選択でメニューが開いた");
+            list.SetSelected(1, false);
+            _ = form.Handle;
+            _ = list.Handle;
+            LayoutTree(form);
+            var row = list.GetItemRectangle(1);
+            typeof(ListBox).GetMethod("OnMouseDown", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(list,
+                [new MouseEventArgs(MouseButtons.Right, 1, row.Left + 5, row.Top + 5, 0)]);
+            Equal(1, list.SelectedIndex);
+            Check(Open() && copy.Enabled && reveal.Enabled, "復元した保存画像を操作できない");
+            reveal.PerformClick();
+            Equal("表示 " + path, calls.Single());
+            Check(Open(), "再表示できない");
+            File.Move(path, moved);
+            history.UpdateSavedPath(path, moved);
+            copy.PerformClick();
+            Equal("コピー " + moved, calls[1]);
+            Check(Open(), "移動後にメニューが開かない");
+            list.ClearSelected();
+            list.SetSelected(0, true);
+            reveal.PerformClick();
+            Equal(2, calls.Count);
+            list.ClearSelected();
+            list.SetSelected(1, true);
+            Check(Open() && copy.Enabled, "移動後にパスが無効");
+            File.Delete(moved);
+            copy.PerformClick();
+            Equal(2, calls.Count);
+            Check(Open() && !copy.Enabled && !reveal.Enabled, "削除済みのファイルを操作できる");
+            Check(form.Controls.Find("CopyHistoryImage", true).Single().Enabled, "画像の再コピーまで無効になった");
+
+            bool Open()
+            {
+                var args = new System.ComponentModel.CancelEventArgs(true);
+                typeof(ContextMenuStrip).GetMethod("OnOpening", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(menu, [args]);
+                return !args.Cancel;
+            }
+        }));
         Run("履歴の1件を出力画像の大きさではなく実座標で固定入力プリセットに登録する", () =>
         {
             using var history = new CaptureHistory();

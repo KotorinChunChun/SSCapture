@@ -11,6 +11,7 @@ internal sealed class HistoryForm : BrandedForm
     private readonly Label details, status;
     private readonly Button copyButton, editButton, removeButton, clearButton;
     private readonly ContextMenuStrip editMenu = new() { Name = "HistoryEditMenu" };
+    private readonly ContextMenuStrip fileMenu = new() { Name = "HistoryFileMenu" };
     private readonly ContextMenuStrip ocrMenu = new() { Name = "HistoryOcrMenu" };
     private readonly CancellationTokenSource formLifetime = new();
     private readonly Button? ocrButton;
@@ -27,7 +28,8 @@ internal sealed class HistoryForm : BrandedForm
         Func<IReadOnlyList<ExternalApplication>> applications, Func<Guid, string, Task<string>> editWithApplication,
         Func<Guid, Control, CancellationToken, Task<string>>? drag = null,
         Func<Guid, bool, CancellationToken, Task<string>>? copyOcr = null,
-        Func<Guid, Task<string>>? registerPreset = null)
+        Func<Guid, Task<string>>? registerPreset = null,
+        Action<string>? revealFile = null, Action<string>? copyPath = null)
         : base("撮影履歴")
     {
         this.history = history;
@@ -150,11 +152,58 @@ internal sealed class HistoryForm : BrandedForm
         root.Controls.Add(buttons, 0, 2);
         CancelButton = close;
         list.DrawItem += DrawEntry;
+        ConfigureFileMenu(revealFile ?? (path => ExplorerSelection.Open(path)),
+            copyPath ?? (path => Clipboard.SetText(path, TextDataFormat.UnicodeText)));
         list.SelectedIndexChanged += (_, _) => { if (!refreshing && !disposedResources) LoadPreview(); };
         HandleCreated += (_, _) => UpdateRowHeight();
         DpiChanged += (_, _) => UpdateRowHeight();
         history.ImageAdded += RefreshAfterCapture;
         RefreshEntries();
+    }
+
+    private void ConfigureFileMenu(Action<string> revealFile, Action<string> copyPath)
+    {
+        var reveal = new ToolStripMenuItem("保存ファイルを表示") { Name = "HistoryRevealFile" };
+        var copy = new ToolStripMenuItem("ファイルパスをコピー") { Name = "HistoryCopyPath" };
+        fileMenu.Items.Add(reveal);
+        fileMenu.Items.Add(copy);
+        list.ContextMenuStrip = fileMenu;
+        list.MouseDown += (_, e) =>
+        {
+            if (e.Button != MouseButtons.Right || operating) return;
+            int row = list.IndexFromPoint(e.Location);
+            if (row < 0 || !list.GetItemRectangle(row).Contains(e.Location)) { list.ClearSelected(); return; }
+            if (list.GetSelected(row)) return;
+            list.ClearSelected();
+            list.SetSelected(row, true);
+        };
+        Guid? target = null;
+        fileMenu.Opening += (_, e) =>
+        {
+            target = operating ? null : SelectedImage?.Entry.Id;
+            e.Cancel = target is null;
+            reveal.Enabled = copy.Enabled = target is Guid id && SavedFile(id) is not null;
+        };
+        reveal.Click += async (_, _) => await ExecuteAsync(revealFile, "保存ファイルを表示しました。");
+        copy.Click += async (_, _) => await ExecuteAsync(copyPath, "ファイルパスをコピーしました。");
+
+        string? SavedFile(Guid id)
+        {
+            string? path = history.Find(id)?.SavedPath;
+            return path is not null && Path.IsPathFullyQualified(path) && File.Exists(path) ? path : null;
+        }
+
+        Task ExecuteAsync(Action<string> action, string message)
+        {
+            // メニュー表示中の履歴追加、期限切れ、ドラッグ移動を考慮し、行番号や古いパスを使わない。
+            if (target is not Guid id || SelectedImage?.Entry.Id != id) return Task.CompletedTask;
+            return RunActionAsync(id, _ =>
+            {
+                string path = SavedFile(id) ?? throw new FileNotFoundException("保存ファイルが見つかりません。");
+                action(path);
+                return Task.FromResult(message);
+            }, lockList: true);
+        }
     }
 
     private void RefreshAfterCapture()
@@ -348,7 +397,7 @@ internal sealed class HistoryForm : BrandedForm
             Math.Max(1, e.Bounds.Right - thumb.Right - padding * 2), e.Bounds.Height - padding * 2);
         Color color = (e.State & DrawItemState.Selected) != 0 ? SystemColors.HighlightText : ForeColor;
         string value = $"{item.Entry.CapturedAt:MM/dd HH:mm:ss}\n{item.Entry.Size.Width} × {item.Entry.Size.Height} px\n"
-            + (item.Entry.SavedPath is null ? "メモリー内のみ" : "ファイル保存済み");
+            + item.StorageLabel;
         TextRenderer.DrawText(e.Graphics, value, Font, text, color,
             TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.Left);
         e.DrawFocusRectangle();
@@ -393,6 +442,7 @@ internal sealed class HistoryForm : BrandedForm
             formLifetime.Cancel();
             formLifetime.Dispose();
             ocrMenu.Dispose();
+            fileMenu.Dispose();
             editMenu.Dispose();
             tips.Dispose();
             ReleaseItems();
@@ -403,7 +453,7 @@ internal sealed class HistoryForm : BrandedForm
 
     private sealed record Item(HistoryEntry Entry, Bitmap Thumbnail)
     {
-        public override string ToString() => $"{Entry.CapturedAt:yyyy/MM/dd HH:mm:ss}　{Entry.Size.Width} × {Entry.Size.Height} px　"
-            + (Entry.SavedPath is null ? "メモリー内のみ" : "ファイル保存済み");
+        internal string StorageLabel => Entry.SavedPath is null ? "履歴のみ" : "画像ファイル保存済み";
+        public override string ToString() => $"{Entry.CapturedAt:yyyy/MM/dd HH:mm:ss}　{Entry.Size.Width} × {Entry.Size.Height} px　{StorageLabel}";
     }
 }
