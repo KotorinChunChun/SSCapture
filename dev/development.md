@@ -11,7 +11,7 @@
 
 | 版 | 状態 | 要求 | 実装計画・報告 |
 | --- | --- | --- | --- |
-| v0.1.16 | 公開候補 | [要求](history/v0.1.16/v0.1.16-req.md) | [実装計画・報告](history/v0.1.16/v0.1.16-imp.md) |
+| v0.1.16 | [公開済みベータ版](https://github.com/KotorinChunChun/SSCapture/releases/tag/v0.1.16) | [要求](history/v0.1.16/v0.1.16-req.md) | [実装計画・報告](history/v0.1.16/v0.1.16-imp.md) |
 | v0.1.15 | 先行版（v0.1.16に収録） | [要求](history/v0.1.15/v0.1.15-req.md) | [実装計画・報告](history/v0.1.15/v0.1.15-imp.md) |
 | v0.1.14 | 最新の公開ベータ版 | [要求](history/v0.1.14/v0.1.14-req.md) | [実装計画・報告](history/v0.1.14/v0.1.14-imp.md) |
 | v0.1.13 | 公開済み | [要求](history/v0.1.13/v0.1.13-req.md) | [実装計画・報告](history/v0.1.13/v0.1.13-imp.md) |
