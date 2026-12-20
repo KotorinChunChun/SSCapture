@@ -34,7 +34,8 @@ foreach ($configuration in @($files | Where-Object Name -Like '*.runtimeconfig.j
         $channel = "$($version.Major).$($version.Minor)"
         if ($channel -notin @('8.0','10.0')) { throw 'サポート対象外の同梱.NETランタイムです。' }
         if (-not $metadata.ContainsKey($channel)) {
-            $metadata[$channel] = Invoke-RestMethod "https://builds.dotnet.microsoft.com/dotnet/release-metadata/$channel/releases.json" -TimeoutSec 30
+            . (Join-Path $PSScriptRoot 'runtime-metadata.ps1')
+            $metadata[$channel] = Get-OfficialRuntimeMetadata $channel
         }
         $latest = [version]$metadata[$channel].'latest-runtime'
         $runtimeChecks += [pscustomobject]@{ framework=$framework.name; version=$version.ToString(); latest=$latest.ToString() }

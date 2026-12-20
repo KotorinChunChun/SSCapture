@@ -15,7 +15,8 @@ function Resolve-PayloadPath([string]$Root, [string]$Relative) {
 }
 
 function Get-CurrentRuntimeVersion {
-    $metadata = Invoke-RestMethod 'https://builds.dotnet.microsoft.com/dotnet/release-metadata/10.0/releases.json' -TimeoutSec 30
+    . (Join-Path $PSScriptRoot 'runtime-metadata.ps1')
+    $metadata = Get-OfficialRuntimeMetadata '10.0'
     $version = [string]$metadata.'latest-runtime'
     $release = @($metadata.releases | Where-Object { $_.runtime.version -eq $version }) | Select-Object -First 1
     if ($version -notmatch '^10\.0\.\d+$' -or $release.windowsdesktop.version -ne $version) { throw '公式ランタイム情報を照合できません。' }
